@@ -111,7 +111,7 @@
       <div class="note warn" style="margin-top: 12px;">
         <p>Добавьте токен бота в <code>.env</code> на сервере:</p>
         <p><code>MAX_BOT_TOKEN=ваш_токен</code></p>
-        <p>Затем перезапустите контейнер: <code>docker compose up -d</code>. Бот сам получит имя, установит команды и зарегистрирует вебхук.</p>
+        <p>Затем перезапустите контейнер: <code>docker compose -p energo-bot up -d --force-recreate</code>. Бот сам получит имя, установит команды и зарегистрирует вебхук.</p>
       </div>
       {% elif not settings_map.webhook_registered_at %}
       <div class="note warn" style="margin-top: 12px;">

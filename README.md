@@ -113,9 +113,9 @@ uvicorn app.main:app --reload --port 8000
 
 1. Верифицируйте профиль ИП/самозанятого на `business.max.ru`, создайте бота, дождитесь модерации (до 48 часов) и скопируйте токен.
 2. В `/opt/energo-bot/.env` укажите `MAX_BOT_TOKEN=...` и надёжный `MAX_WEBHOOK_SECRET` (только `A-Z a-z 0-9 -`, 5–256 символов).
-3. Перезапустите контейнер:
+3. Перезапустите контейнер (чтобы он точно перечитал `.env`):
    ```bash
-   cd /opt/energo-bot && docker compose -p energo-bot up -d
+   cd /opt/energo-bot && docker compose -p energo-bot up -d --force-recreate
    ```
    При старте приложение само получит имя бота, установит команды и зарегистрирует вебхук `https://energo.aillix.ru/webhook/max`.
 4. Если вебхук не зарегистрировался (например, не было токена при старте), выполните вручную:
