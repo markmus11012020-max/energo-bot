@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Вход{% endblock %}
+{% block content %}
+<div class="login-wrap">
+  <div class="login-card">
+    <div class="login-logo" aria-hidden="true">⚡</div>
+    <h1>Вход в панель</h1>
+    <p class="muted">Учёт оплаты электроэнергии</p>
+    {% if error %}<div class="flash flash-err" role="alert">{{ error }}</div>{% endif %}
+    <form method="post" action="/admin/login" class="stack">
+      <div class="field">
+        <label for="username">Логин</label>
+        <input id="username" name="username" type="text" value="{{ username or '' }}" autocomplete="username" required autofocus>
+      </div>
+      <div class="field">
+        <label for="password">Пароль</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+      </div>
+      <button class="btn btn-primary btn-block" type="submit">Войти</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

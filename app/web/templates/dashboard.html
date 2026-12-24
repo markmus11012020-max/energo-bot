@@ -1,0 +1,195 @@
+{% extends "base.html" %}
+{% block title %}Сводка{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Сводка по оплате</h1>
+    <p class="subtitle">
+      {% if period %}{{ period_label(period) }} · срок до {{ period.due_date|date_ru }} · {{ period_status_label(period.status) }}{% else %}Периоды ещё не созданы{% endif %}
+    </p>
+  </div>
+  <div class="head-actions">
+    <form method="get" action="/admin" class="inline-form">
+      <label class="small muted" for="period_select">Период</label>
+      <select id="period_select" name="period_id" onchange="this.form.submit()" aria-label="Выбор периода">
+        {% for p in periods %}
+        <option value="{{ p.id }}" {{ 'selected' if period and p.id == period.id else '' }}>{{ p.title }} (за {{ p.payment_for }}){{ ' — закрыт' if p.status != 'open' else '' }}</option>
+        {% endfor %}
+      </select>
+      <noscript><button class="btn btn-sm" type="submit">Показать</button></noscript>
+    </form>
+    {% if period %}
+    <a class="btn btn-sm" href="/admin/export.csv?period_id={{ period.id }}">Экспорт CSV</a>
+    {% endif %}
+  </div>
+</div>
+
+{% if not period %}
+  <div class="card"><div class="empty">Периоды оплаты ещё не созданы. Проверьте настройки первого периода.</div></div>
+{% else %}
+
+{% if summary %}
+<div class="cards">
+  <div class="stat ok">
+    <div class="stat-label">Сдали данные</div>
+    <div class="stat-value">{{ summary.submitted }} <span class="muted" style="font-size: 17px; font-weight: 600;">из {{ summary.total_due }}</span></div>
+    <div class="stat-note">{{ summary.percent }}% от числа плательщиков</div>
+  </div>
+  <div class="stat ok">
+    <div class="stat-label">Подтверждено</div>
+    <div class="stat-value">{{ summary.confirmed }}</div>
+    <div class="stat-note">сумма: {{ summary.amount_confirmed|money }}</div>
+  </div>
+  <div class="stat info">
+    <div class="stat-label">На проверке</div>
+    <div class="stat-value">{{ summary.on_review }}</div>
+    <div class="stat-note">данные получены, ждут проверки</div>
+  </div>
+  <div class="stat bad">
+    <div class="stat-label">Не сдали</div>
+    <div class="stat-value">{{ summary.not_submitted }}</div>
+    <div class="stat-note">не сдано {{ summary.pending }} · отклонено {{ summary.rejected }}{% if summary.exempt %} · освобождено {{ summary.exempt }}{% endif %}</div>
+  </div>
+</div>
+{% endif %}
+
+{% if unlinked or admins_unlinked %}
+<div class="note warn" style="margin-bottom: 16px;">
+  {% if unlinked %}
+  <p><strong>Не привязали бота: {{ unlinked|length }} {{ 'собственник' if unlinked|length == 1 else 'собственников' }}.</strong>
+    Им не придут личные напоминания, пока они не откроют персональную ссылку.
+    <a href="/admin/owners">Открыть список и ссылки</a></p>
+  {% endif %}
+  {% if admins_unlinked %}
+  <p><strong>Администратор не привязал MAX.</strong> Чтобы кнопка «Данные о платежах» показывала в боте всех собственников, откройте админскую ссылку из раздела «Собственники».</p>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if not bot_info.token_configured %}
+<div class="note warn" style="margin-bottom: 16px;">
+  <strong>Токен бота MAX не настроен.</strong> Добавьте <code>MAX_BOT_TOKEN</code> в <code>.env</code> и перезапустите контейнер — после этого бот сможет отправлять сообщения и принимать чеки.
+</div>
+{% endif %}
+
+<div class="grid-2" style="margin-bottom: 16px;">
+  <section class="card">
+    <div class="card-head">
+      <h2>Прогресс периода</h2>
+      {% if summary %}<span class="muted small">{{ summary.submitted }} из {{ summary.total_due }} · {{ summary.percent }}%</span>{% endif %}
+    </div>
+    {% if summary %}
+    <div class="progress" aria-hidden="true"><span style="width: {{ summary.percent }}%"></span></div>
+    {% endif %}
+    <div class="divider"></div>
+    <h3 style="margin-bottom: 8px;">Текст для общего чата</h3>
+    <pre class="summary-box" id="chat-summary">{{ summary_text }}</pre>
+    <button class="btn btn-sm" type="button" data-copy-target="chat-summary">Скопировать сводку для чата</button>
+    <span class="muted small" style="margin-left: 6px;">Только цифры, без имён, сумм и фото.</span>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>Бот и сервис</h2></div>
+    <div class="info-list">
+      <div class="info-row">
+        <span class="k">Токен MAX</span>
+        <span class="v"><span class="dot {{ 'ok' if bot_info.token_configured else 'bad' }}"></span>{{ 'настроен' if bot_info.token_configured else 'не настроен' }}</span>
+      </div>
+      <div class="info-row">
+        <span class="k">Бот</span>
+        <span class="v">{{ '@' ~ bot_info.username if bot_info.username else 'имя ещё не получено' }}</span>
+      </div>
+      <div class="info-row">
+        <span class="k">Вебхук</span>
+        <span class="v">{% if bot_info.webhook_registered_at %}{{ bot_info.webhook_registered_at|iso_local(tz_name) }}{% else %}<span class="muted">не зарегистрирован</span>{% endif %}</span>
+      </div>
+      <div class="info-row">
+        <span class="k">Планировщик</span>
+        <span class="v">{{ bot_info.last_scheduler_tick|iso_local(tz_name) if bot_info.last_scheduler_tick else '—' }}</span>
+      </div>
+      <div class="info-row">
+        <span class="k">Бэкап базы</span>
+        <span class="v">{{ bot_info.last_backup_at|iso_local(tz_name) if bot_info.last_backup_at else '—' }}</span>
+      </div>
+    </div>
+    <div class="divider"></div>
+    <p class="small muted">Расписание: общие напоминания 5 и 10 числа, после 15-го — персональные каждые 3 дня. Время и шаблоны меняются в <a href="/admin/settings">настройках</a>.</p>
+  </section>
+</div>
+
+<section class="card">
+  <div class="card-head">
+    <h2>Оплаты: {{ period.title }} <span class="muted" style="font-weight: 500;">(за {{ period.payment_for }})</span></h2>
+    <span class="muted small">Показано: {{ payments|length }} из {{ all_payments_count }}</span>
+  </div>
+  <div class="chips">
+    <a class="chip {{ 'active' if not status_filter else '' }}" href="/admin?period_id={{ period.id }}">Все</a>
+    {% for st in ['pending', 'data_received', 'confirmed', 'rejected', 'exempt'] %}
+    <a class="chip {{ 'active' if status_filter == st else '' }}" href="/admin?period_id={{ period.id }}&status={{ st }}">{{ status_label(st) }}</a>
+    {% endfor %}
+  </div>
+  {% if payments %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Собственник</th>
+          <th>Статус</th>
+          <th class="num">Сумма</th>
+          <th>Сдано</th>
+          <th>Комментарий</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for payment in payments %}
+        <tr class="{{ 'row-warn' if payment.status == 'rejected' else '' }}">
+          <td>
+            <div class="cell-main">{{ payment.owner.full_name }}</div>
+            <div class="cell-sub">{{ payment.owner.unit or 'объект не указан' }}{% if payment.owner.share %} · доля {{ payment.owner.share }}{% endif %}</div>
+          </td>
+          <td><span class="badge badge-{{ status_badge(payment.status) }}">{{ status_label(payment.status) }}</span></td>
+          <td class="num">{{ payment.amount|money if payment.amount is not none else '—' }}</td>
+          <td class="nowrap small">{{ payment.last_submission_at|localdt(tz_name) if payment.last_submission_at else '—' }}</td>
+          <td class="small muted" style="max-width: 240px;">{{ payment.admin_comment|truncate(90, true, '…') if payment.admin_comment else '—' }}</td>
+          <td class="nowrap"><a class="btn btn-sm" href="/admin/payments/{{ payment.id }}">Открыть</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">По этому фильтру записей нет.</div>
+  {% endif %}
+</section>
+
+<section class="card" style="margin-top: 16px;">
+  <div class="card-head">
+    <h2>Последние уведомления</h2>
+    <a class="small" href="/admin/logs">Весь журнал →</a>
+  </div>
+  {% if recent_logs %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Время</th><th>Тип</th><th>Кому</th><th>Статус</th></tr></thead>
+      <tbody>
+        {% for row in recent_logs %}
+        <tr>
+          <td class="nowrap small">{{ row.log.created_at|localdt(tz_name) }}</td>
+          <td class="small">{{ kind_label(row.log.kind) }}{% if row.period %}<div class="cell-sub">{{ row.period.title }}</div>{% endif %}</td>
+          <td class="small">{{ row.owner.full_name if row.owner else '—' }}</td>
+          <td>
+            {% if row.log.status == 'sent' %}<span class="badge badge-ok">Отправлено</span>
+            {% else %}<span class="badge badge-bad">Ошибка</span>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">Уведомлений пока не было.</div>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

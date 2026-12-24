@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% block title %}Собственники{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Собственники</h1>
+    <p class="subtitle">Карточки собственников, привязка к MAX и персональные ссылки-приглашения</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn btn-primary" href="#add-owner">Добавить собственника</a>
+  </div>
+</div>
+
+<div class="note" style="margin-bottom: 16px;">
+  <p><strong>Как приглашать:</strong> отправьте собственнику его персональную ссылку <em>лично</em> (в личном сообщении). После того как он откроет её и запустит бота, ссылка привязывается к его аккаунту MAX и больше не сработает для другого человека.</p>
+  {% if not token_configured %}
+  <p><strong>Токен бота MAX ещё не настроен.</strong> Ссылки появятся после добавления <code>MAX_BOT_TOKEN</code> в <code>.env</code> и перезапуска контейнера.</p>
+  {% elif not bot_username %}
+  <p><strong>Имя бота ещё не получено от MAX.</strong> Перезапустите контейнер или выполните на сервере <code>docker compose exec app python -m app.cli bootstrap-max</code> — после этого ссылки заполнятся.</p>
+  {% endif %}
+</div>
+
+<section class="card" id="add-owner">
+  <details {{ 'open' if not rows else '' }}>
+    <summary><h2>Добавить собственника</h2></summary>
+    <div style="height: 14px;"></div>
+    <form method="post" action="/admin/owners" class="stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <div class="form-grid">
+        <div class="field">
+          <label for="new-full_name">ФИО <span class="muted">*</span></label>
+          <input id="new-full_name" name="full_name" type="text" maxlength="200" required placeholder="Иванов Иван Иванович">
+        </div>
+        <div class="field">
+          <label for="new-unit">Объект / квартира / участок</label>
+          <input id="new-unit" name="unit" type="text" maxlength="120" placeholder="кв. 12 или участок 5">
+        </div>
+        <div class="field">
+          <label for="new-share">Доля (необязательно)</label>
+          <input id="new-share" name="share" type="text" maxlength="60" placeholder="например, 1/16">
+        </div>
+        <div class="field">
+          <label>Роль</label>
+          <div class="check-row"><input id="new-is_payer" name="is_payer" type="checkbox" value="1" checked><label for="new-is_payer">Участвует в платежах (плательщик)</label></div>
+          <div class="check-row"><input id="new-is_admin" name="is_admin" type="checkbox" value="1"><label for="new-is_admin">Администратор: видит данные всех в боте и панели</label></div>
+        </div>
+        <div class="field span-2">
+          <label for="new-notes">Заметка</label>
+          <input id="new-notes" name="notes" type="text" maxlength="1000" placeholder="Необязательно">
+        </div>
+      </div>
+      <div><button class="btn btn-primary" type="submit">Добавить</button></div>
+    </form>
+  </details>
+</section>
+
+<section class="card" style="margin-top: 16px;">
+  <div class="card-head">
+    <h2>Список</h2>
+    <span class="muted small">Всего карточек: {{ rows|length }}</span>
+  </div>
+  {% if rows %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Собственник</th>
+          <th>Объект / доля</th>
+          <th>Привязка MAX</th>
+          <th>Ссылка-приглашение</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        {% set owner = row.owner %}
+        <tr>
+          <td>
+            <div class="cell-main">{{ owner.full_name }}</div>
+            <div class="owner-line" style="margin-top: 4px;">
+              {% if owner.is_admin %}<span class="badge badge-info">Администратор</span>{% endif %}
+              {% if owner.is_payer %}<span class="badge badge-muted">Плательщик</span>{% else %}<span class="badge badge-muted">Не платит</span>{% endif %}
+              {% if owner.linked_at %}<span class="cell-sub">в MAX с {{ owner.linked_at|localdate(tz_name) }}</span>{% endif %}
+            </div>
+          </td>
+          <td>
+            <div>{{ owner.unit or '—' }}</div>
+            {% if owner.share %}<div class="cell-sub">доля {{ owner.share }}</div>{% endif %}
+          </td>
+          <td>
+            {% if owner.max_user_id %}
+              <span class="badge badge-ok">Привязан</span>
+              <div class="cell-sub">ID {{ owner.max_user_id }}</div>
+              {% if owner.dm_unavailable %}<div class="cell-sub" style="color: var(--bad-fg);">{{ owner.dm_error or 'ЛС недоступны' }}</div>{% endif %}
+            {% else %}
+              <span class="badge badge-bad">Не привязан</span>
+              <div class="cell-sub">ЛС от бота не приходят</div>
+            {% endif %}
+          </td>
+          <td>
+            {% if row.invite_url %}
+            <div class="invite-row">
+              <code class="invite-link" title="{{ row.invite_url }}">{{ row.invite_url }}</code>
+              <button class="btn btn-sm copy-btn" type="button" data-copy-text="{{ row.invite_url }}">Копировать</button>
+            </div>
+            {% else %}
+            <span class="small muted">Ссылка появится после настройки бота</span>
+            {% endif %}
+          </td>
+          <td class="nowrap"><a class="btn btn-sm" href="/admin/owners/{{ owner.id }}">Изменить</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">Собственников пока нет. Добавьте первого через форму выше.</div>
+  {% endif %}
+</section>
+{% endblock %}

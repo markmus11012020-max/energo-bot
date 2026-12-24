@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% block title %}Настройки{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Настройки</h1>
+    <p class="subtitle">Расписание напоминаний, шаблоны сообщений, бот MAX и пароль администратора</p>
+  </div>
+</div>
+
+<div class="grid-2">
+  <section class="card">
+    <div class="card-head"><h2>Расписание и правила</h2></div>
+    <form method="post" action="/admin/settings" class="stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <div class="form-grid">
+        <div class="field">
+          <label for="timezone">Часовой пояс</label>
+          <select id="timezone" name="timezone">
+            {% if settings_map.timezone not in timezones %}<option value="{{ settings_map.timezone }}" selected>{{ settings_map.timezone }}</option>{% endif %}
+            {% for tz in timezones %}
+            <option value="{{ tz }}" {{ 'selected' if tz == settings_map.timezone else '' }}>{{ tz }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="reminder_time">Время отправки напоминаний</label>
+          <input id="reminder_time" name="reminder_time" type="time" value="{{ settings_map.reminder_time }}" required>
+          <span class="hint">Общие напоминания — 5 и 10 числа; после 15-го — персональные каждые 3 дня.</span>
+        </div>
+        <div class="field">
+          <label for="general_days">Дни общих напоминаний</label>
+          <input id="general_days" name="general_days" type="text" value="{{ settings_map.general_days }}" placeholder="5,10" required>
+          <span class="hint">Числа месяца через запятую (1–28). По умолчанию 5 и 10.</span>
+        </div>
+        <div class="field">
+          <label for="debt_interval_days">Интервал ЛС о долге, дней</label>
+          <input id="debt_interval_days" name="debt_interval_days" type="number" min="1" max="30" value="{{ settings_map.debt_interval_days }}" required>
+          <span class="hint">Первое ЛС — на следующий день после срока оплаты, далее с этим интервалом.</span>
+        </div>
+        <div class="field">
+          <label for="due_day">Срок оплаты (день месяца)</label>
+          <input id="due_day" name="due_day" type="number" min="1" max="28" value="{{ settings_map.due_day }}" required>
+          <span class="hint">Для новых периодов. Уже созданные периоды сохраняют свою дату.</span>
+        </div>
+        <div class="field">
+          <label for="open_day">Открытие периода (день предыдущего месяца)</label>
+          <input id="open_day" name="open_day" type="number" min="1" max="28" value="{{ settings_map.open_day }}" required>
+          <span class="hint">Позволяет заранее сдать чек и показания. По умолчанию 25-е число предыдущего месяца.</span>
+        </div>
+        <div class="field">
+          <label for="first_period">Первый учитываемый период (ГГГГ-ММ)</label>
+          <input id="first_period" name="first_period" type="text" value="{{ settings_map.first_period }}" pattern="\d{4}-(0[1-9]|1[0-2])" required>
+          <span class="hint">Например, 2027-01 — оплата за декабрь 2026. Более ранние периоды не создаются.</span>
+        </div>
+        <div class="field">
+          <label for="admin_contact">Контакт администратора для раздела «Помощь»</label>
+          <input id="admin_contact" name="admin_contact" type="text" maxlength="300" value="{{ settings_map.admin_contact }}" placeholder="например, @nickname или телефон">
+        </div>
+        <div class="field span-2">
+          <div class="check-row">
+            <input id="general_to_all" name="general_to_all" type="checkbox" value="1" {{ 'checked' if settings_map.general_to_all == '1' else '' }}>
+            <label for="general_to_all">Отправлять общие напоминания 5 и 10 числа всем привязанным плательщикам, включая уже сдавших (по умолчанию — только не сдавшим)</label>
+          </div>
+          <div class="check-row">
+            <input id="reminder_show_progress" name="reminder_show_progress" type="checkbox" value="1" {{ 'checked' if settings_map.reminder_show_progress == '1' else '' }}>
+            <label for="reminder_show_progress">Добавлять в общие напоминания строку «По дому уже сдали X из Y»</label>
+          </div>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+      <h2>Шаблоны сообщений</h2>
+      {% for key, label in [('tpl_general_5', 'Напоминание 5 числа'), ('tpl_general_10', 'Напоминание 10 числа'), ('tpl_debt', 'Напоминание о долге'), ('tpl_rejected', 'Отклонение данных'), ('tpl_received', 'Данные получены')] %}
+      <div class="field">
+        <label for="{{ key }}">{{ label }}</label>
+        <textarea id="{{ key }}" name="{{ key }}" maxlength="3500" required>{{ settings_map[key] }}</textarea>
+        <span class="template-hint">{{ template_hints[key] }}</span>
+      </div>
+      {% endfor %}
+      <div><button class="btn btn-primary" type="submit">Сохранить настройки</button></div>
+    </form>
+  </section>
+
+  <div class="stack">
+    <section class="card">
+      <div class="card-head"><h2>Бот MAX</h2></div>
+      <div class="info-list">
+        <div class="info-row">
+          <span class="k">Токен</span>
+          <span class="v"><span class="dot {{ 'ok' if bot_token_configured else 'bad' }}"></span>{{ 'настроен' if bot_token_configured else 'не настроен' }}</span>
+        </div>
+        <div class="info-row">
+          <span class="k">Имя бота</span>
+          <span class="v">{{ '@' ~ settings_map.bot_username if settings_map.bot_username else 'ещё не получено' }}</span>
+        </div>
+        <div class="info-row">
+          <span class="k">ID бота</span>
+          <span class="v">{{ settings_map.max_bot_user_id or '—' }}</span>
+        </div>
+        <div class="info-row">
+          <span class="k">Вебхук</span>
+          <span class="v">{{ settings_map.webhook_registered_at|iso_local(tz_name) if settings_map.webhook_registered_at else 'не зарегистрирован' }}</span>
+        </div>
+        <div class="info-row">
+          <span class="k">Последний бэкап</span>
+          <span class="v">{{ settings_map.last_backup_at|iso_local(tz_name) if settings_map.last_backup_at else '—' }}</span>
+        </div>
+      </div>
+      {% if not bot_token_configured %}
+      <div class="note warn" style="margin-top: 12px;">
+        <p>Добавьте токен бота в <code>.env</code> на сервере:</p>
+        <p><code>MAX_BOT_TOKEN=ваш_токен</code></p>
+        <p>Затем перезапустите контейнер: <code>docker compose up -d</code>. Бот сам получит имя, установит команды и зарегистрирует вебхук.</p>
+      </div>
+      {% elif not settings_map.webhook_registered_at %}
+      <div class="note warn" style="margin-top: 12px;">
+        <p>Токен задан, но вебхук ещё не зарегистрирован. Выполните на сервере:</p>
+        <p><code>docker compose exec app python -m app.cli bootstrap-max</code></p>
+      </div>
+      {% endif %}
+      <div style="margin-top: 12px;"><a class="btn btn-sm" href="/admin/owners">Ссылки-приглашения →</a></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>Смена пароля администратора</h2></div>
+      <form method="post" action="/admin/change-password" class="stack">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <div class="field">
+          <label for="current_password">Текущий пароль</label>
+          <input id="current_password" name="current_password" type="password" autocomplete="current-password" required>
+        </div>
+        <div class="field">
+          <label for="new_password">Новый пароль (не короче 8 символов)</label>
+          <input id="new_password" name="new_password" type="password" autocomplete="new-password" minlength="8" required>
+        </div>
+        <div class="field">
+          <label for="confirm_password">Новый пароль ещё раз</label>
+          <input id="confirm_password" name="confirm_password" type="password" autocomplete="new-password" minlength="8" required>
+        </div>
+        <div><button class="btn" type="submit">Изменить пароль</button></div>
+      </form>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>Резервные копии</h2></div>
+      <p class="small muted">База SQLite копируется ежедневно после 03:30, архив фото — по воскресеньям. Хранятся последние 30 копий базы и 4 архива фото в каталоге <code>/opt/energo-bot/backups</code> на сервере. Для защиты от потери сервера настройте выгрузку этого каталога во внешнее хранилище.</p>
+    </section>
+  </div>
+</div>
+{% endblock %}

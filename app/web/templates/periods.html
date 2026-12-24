@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Периоды{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Периоды оплаты</h1>
+    <p class="subtitle">Период — месяц, в котором наступает срок оплаты 15-го числа. Например, «Январь 2027» — оплата за декабрь 2026.</p>
+  </div>
+</div>
+
+<section class="card">
+  <div class="card-head"><h2>Создать период вручную</h2></div>
+  <form method="post" action="/admin/periods" class="inline-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div class="field" style="width: 190px;">
+      <label class="small" for="period_code">Код периода (ГГГГ-ММ)</label>
+      <input id="period_code" name="code" type="text" placeholder="2027-03" pattern="\d{4}-(0[1-9]|1[0-2])" required>
+    </div>
+    <button class="btn btn-primary" type="submit" style="align-self: flex-end;">Создать</button>
+  </form>
+  <p class="small muted" style="margin-top: 10px;">Новые периоды создаются автоматически: текущий и следующий месяц. Вручную добавляйте только при необходимости. Строки оплат для действующих плательщиков создаются сразу.</p>
+</section>
+
+<section class="card" style="margin-top: 16px;">
+  <div class="card-head">
+    <h2>Все периоды</h2>
+    <span class="muted small">Всего: {{ rows|length }}</span>
+  </div>
+  {% if rows %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Период</th>
+          <th>Оплата за</th>
+          <th>Открытие для сдачи</th>
+          <th>Срок оплаты</th>
+          <th>Статус</th>
+          <th>Сдали</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        {% set period = row.period %}
+        {% set s = row.summary %}
+        <tr>
+          <td>
+            <div class="cell-main">{{ period.title }}</div>
+            <div class="cell-sub"><code>{{ period.code }}</code></div>
+          </td>
+          <td>{{ period.payment_for }}</td>
+          <td class="nowrap">{{ period.opens_at|date_ru }}</td>
+          <td class="nowrap">{{ period.due_date|date_ru }}</td>
+          <td>
+            <span class="badge badge-{{ 'ok' if period.status == 'open' else 'muted' }}">{{ period_status_label(period.status) }}</span>
+          </td>
+          <td>
+            <strong>{{ s.submitted }}</strong> из {{ s.total_due }}
+            <div class="cell-sub">подтв. {{ s.confirmed }} · проверка {{ s.on_review }} · не сдали {{ s.not_submitted }}</div>
+          </td>
+          <td class="nowrap">
+            <div class="btn-row">
+              <a class="btn btn-sm" href="/admin?period_id={{ period.id }}">Сводка</a>
+              <form method="post" action="/admin/periods/{{ period.id }}/status" data-confirm="{{ 'Закрыть период? Напоминания и приём данных по нему остановятся.' if period.status == 'open' else 'Открыть период снова?' }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf }}">
+                <input type="hidden" name="status" value="{{ 'closed' if period.status == 'open' else 'open' }}">
+                <button class="btn btn-sm {{ 'btn-ghost' if period.status == 'open' else 'btn-primary' }}" type="submit">{{ 'Закрыть' if period.status == 'open' else 'Открыть' }}</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">Периодов пока нет.</div>
+  {% endif %}
+</section>
+{% endblock %}

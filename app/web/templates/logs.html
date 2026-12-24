@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}Журнал{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Журнал</h1>
+    <p class="subtitle">Отправленные уведомления, ошибки и действия администраторов</p>
+  </div>
+</div>
+
+<section class="card">
+  <div class="card-head">
+    <h2>Уведомления</h2>
+    <form method="get" action="/admin/logs" class="inline-form">
+      <select name="kind" aria-label="Тип уведомления">
+        <option value="">Все типы</option>
+        {% for k in kinds %}
+        <option value="{{ k }}" {{ 'selected' if kind == k else '' }}>{{ kind_label(k) }}</option>
+        {% endfor %}
+      </select>
+      <select name="status" aria-label="Статус">
+        <option value="">Все статусы</option>
+        <option value="sent" {{ 'selected' if status == 'sent' else '' }}>Отправлено</option>
+        <option value="failed" {{ 'selected' if status == 'failed' else '' }}>Ошибка</option>
+      </select>
+      <button class="btn btn-sm" type="submit">Фильтр</button>
+      {% if kind or status %}<a class="btn btn-sm btn-ghost" href="/admin/logs">Сбросить</a>{% endif %}
+    </form>
+  </div>
+  {% if log_rows %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Время</th><th>Тип</th><th>Кому</th><th>Период</th><th>Статус</th><th>Текст / ошибка</th></tr>
+      </thead>
+      <tbody>
+        {% for row in log_rows %}
+        {% set log = row.log %}
+        <tr>
+          <td class="nowrap small">{{ log.created_at|localdt(tz_name) }}</td>
+          <td class="small">{{ kind_label(log.kind) }}</td>
+          <td class="small">{{ row.owner.full_name if row.owner else '—' }}</td>
+          <td class="small">{{ row.period.title if row.period else '—' }}</td>
+          <td>
+            {% if log.status == 'sent' %}<span class="badge badge-ok">Отправлено</span>
+            {% elif log.status == 'failed' %}<span class="badge badge-bad">Ошибка</span>
+            {% else %}<span class="badge badge-muted">{{ log.status }}</span>{% endif %}
+          </td>
+          <td>
+            <div class="log-text">{{ log.text|truncate(220, true, '…') }}</div>
+            {% if log.error %}<div class="log-error">{{ log.error }}</div>{% endif %}
+            {% if log.text|length > 220 %}
+            <details class="more"><summary>Полный текст</summary><div class="log-text">{{ log.text }}</div></details>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if pages > 1 %}
+  <div class="pagination">
+    {% if page > 1 %}<a class="btn btn-sm" href="/admin/logs?page={{ page - 1 }}&kind={{ kind }}&status={{ status }}">← Новее</a>{% endif %}
+    <span class="small muted">Страница {{ page }} из {{ pages }} · всего {{ total }}</span>
+    {% if page < pages %}<a class="btn btn-sm" href="/admin/logs?page={{ page + 1 }}&kind={{ kind }}&status={{ status }}">Старее →</a>{% endif %}
+  </div>
+  {% endif %}
+  {% else %}
+  <div class="empty">Записей нет.</div>
+  {% endif %}
+</section>
+
+<section class="card" style="margin-top: 16px;">
+  <div class="card-head">
+    <h2>Действия администраторов</h2>
+    <span class="muted small">Последние 40 записей</span>
+  </div>
+  {% if audit_rows %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Время</th><th>Кто</th><th>Действие</th><th>Объект</th><th>Подробности</th></tr></thead>
+      <tbody>
+        {% for a in audit_rows %}
+        <tr>
+          <td class="nowrap small">{{ a.created_at|localdt(tz_name) }}</td>
+          <td class="small">{{ a.actor }}</td>
+          <td class="small"><code>{{ a.action }}</code></td>
+          <td class="small">{{ a.entity_type }}{% if a.entity_id %} #{{ a.entity_id }}{% endif %}</td>
+          <td class="small muted">{{ a.details }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">Действий администраторов пока не было.</div>
+  {% endif %}
+</section>
+{% endblock %}

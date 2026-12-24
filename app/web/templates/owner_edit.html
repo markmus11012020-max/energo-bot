@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}{{ owner.full_name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <a class="back-link" href="/admin/owners">← К списку собственников</a>
+    <h1>{{ owner.full_name }}</h1>
+    <p class="subtitle">
+      {% if owner.is_payer %}Плательщик{% else %}Не участвует в платежах{% endif %}
+      {% if owner.is_admin %} · Администратор{% endif %}
+      · {% if owner.max_user_id %}MAX привязан (ID {{ owner.max_user_id }}){% else %}MAX не привязан{% endif %}
+    </p>
+  </div>
+</div>
+
+<div class="grid-2">
+  <section class="card">
+    <div class="card-head"><h2>Данные собственника</h2></div>
+    <form method="post" action="/admin/owners/{{ owner.id }}" class="stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <div class="form-grid">
+        <div class="field">
+          <label for="full_name">ФИО / название <span class="muted">*</span></label>
+          <input id="full_name" name="full_name" type="text" maxlength="200" value="{{ owner.full_name }}" required>
+        </div>
+        <div class="field">
+          <label for="unit">Объект / квартира / участок</label>
+          <input id="unit" name="unit" type="text" maxlength="120" value="{{ owner.unit }}">
+        </div>
+        <div class="field">
+          <label for="share">Доля</label>
+          <input id="share" name="share" type="text" maxlength="60" value="{{ owner.share }}">
+        </div>
+        <div class="field">
+          <label>Роль</label>
+          <div class="check-row">
+            <input id="is_payer" name="is_payer" type="checkbox" value="1" {{ 'checked' if owner.is_payer else '' }}>
+            <label for="is_payer">Участвует в платежах (плательщик)</label>
+          </div>
+          <div class="check-row">
+            <input id="is_admin" name="is_admin" type="checkbox" value="1" {{ 'checked' if owner.is_admin else '' }}>
+            <label for="is_admin">Администратор</label>
+          </div>
+        </div>
+        <div class="field span-2">
+          <label for="notes">Заметка</label>
+          <textarea id="notes" name="notes" maxlength="1000">{{ owner.notes }}</textarea>
+        </div>
+      </div>
+      <div><button class="btn btn-primary" type="submit">Сохранить изменения</button></div>
+    </form>
+  </section>
+
+  <div class="stack">
+    <section class="card">
+      <div class="card-head"><h2>Приглашение в бота</h2></div>
+      {% if invite_url %}
+        <pre class="summary-box" id="owner-invite-url" style="white-space: pre-wrap; word-break: break-all; margin-bottom: 10px;">{{ invite_url }}</pre>
+        <div class="btn-row">
+          <button class="btn btn-primary btn-sm" type="button" data-copy-target="owner-invite-url">Скопировать ссылку</button>
+        </div>
+        <p class="small muted" style="margin-top: 10px;">Отправьте ссылку лично. После запуска бота она закрепится за аккаунтом MAX этого собственника.</p>
+      {% else %}
+        <p class="small muted">Ссылка появится после того, как бот MAX будет настроен (получено имя бота). Код приглашения: <code>{{ owner.invite_token }}</code></p>
+        {% if not token_configured %}<p class="small muted" style="margin-top: 6px;">Токен бота MAX ещё не добавлен в <code>.env</code>.</p>{% endif %}
+      {% endif %}
+      {% if owner.max_user_id %}
+        <div class="divider"></div>
+        <div class="info-row"><span class="k">Статус MAX</span><span class="v">ID {{ owner.max_user_id }}, привязан {{ owner.linked_at|localdt(tz_name) if owner.linked_at else '—' }}</span></div>
+        {% if owner.dm_unavailable %}<div class="note warn" style="margin-top: 10px;">Личные сообщения недоступны: {{ owner.dm_error or 'собственник остановил бота или удалил диалог' }}. После того как он снова запустит бота, отправка восстановится.</div>{% endif %}
+        <div style="height: 12px;"></div>
+      {% endif %}
+      <form method="post" action="/admin/owners/{{ owner.id }}/invite" data-confirm="Сбросить текущую привязку к MAX и выдать новую ссылку? Старая ссылка перестанет работать.">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <button class="btn btn-sm" type="submit">{{ 'Сбросить привязку и выдать новую ссылку' if owner.max_user_id else 'Перевыпустить ссылку' }}</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>История и удаление</h2></div>
+      <p class="small muted">Записей о платежах: {{ payments_count }}.</p>
+      {% if has_history %}
+        <p class="small muted" style="margin-top: 8px;">Удалить карточку нельзя, пока есть история платежей или загруженные файлы. Если собственник больше не участвует, снимите галочку «Участвует в платежах» — в новых периодах он не появится, история сохранится.</p>
+      {% else %}
+        <div style="height: 10px;"></div>
+        <form method="post" action="/admin/owners/{{ owner.id }}/delete" data-confirm="Удалить карточку «{{ owner.full_name }}» безвозвратно?">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}">
+          <button class="btn btn-danger btn-sm" type="submit">Удалить карточку</button>
+        </form>
+      {% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}
