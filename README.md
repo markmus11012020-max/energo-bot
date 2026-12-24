@@ -39,6 +39,18 @@ data/                  # (создаётся) SQLite и загруженные �
 backups/               # (создаётся) резервные копии
 ```
 
+## Доступ к панели после развёртывания
+
+- URL: `https://energo.aillix.ru/admin`
+- Логин: значение `ADMIN_USERNAME` из `/opt/energo-bot/.env` (по умолчанию `admin`).
+- Пароль: значение `ADMIN_PASSWORD` из `/opt/energo-bot/.env`. Посмотреть на сервере:
+
+```bash
+ssh aillix 'grep ^ADMIN_PASSWORD= /opt/energo-bot/.env | cut -d= -f2-'
+```
+
+После первого входа пароль рекомендуется сменить в разделе «Настройки».
+
 ## Переменные окружения
 
 Скопируйте `.env.example` в `.env` и заполните:
