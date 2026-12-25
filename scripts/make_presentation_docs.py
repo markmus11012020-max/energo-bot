@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from scripts.presentation_data import SLIDES, TTS_PITCH, TTS_RATE, VOICE  # noqa: E402
+from scripts.presentation_data import SLIDES  # noqa: E402
 
 DEMO = ROOT / "demo"
 SLIDES_DIR = DEMO / "slides"
@@ -52,8 +52,7 @@ def build_script() -> None:
     lines = [
         "# Энерго-бот — демо-презентация для собственников",
         "",
-        f"- **Голос:** Светлана (`{VOICE}`)",
-        f"- **Темп:** `{TTS_RATE}`, тон: `{TTS_PITCH}`",
+        "- **Озвучка:** русский женский голос",
         "- **Слайдов:** 10",
         "",
         "## Текст озвучки",
