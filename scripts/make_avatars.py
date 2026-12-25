@@ -394,39 +394,34 @@ def load_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFo
 
 
 def make_preview(options: list[tuple[str, str, Image.Image]], path: Path) -> None:
-    card_w, card_h = 500, 590
+    card_w, card_h = 500, 575
     margin, gap = 40, 28
     width = margin * 2 + card_w * 2 + gap
-    title_h = 100
+    title_h = 104
     height = title_h + card_h * 2 + gap + margin
     sheet = Image.new("RGB", (width, height), rgb("#EEF2F6"))
     d = ImageDraw.Draw(sheet)
-    d.text((margin, 28), "Варианты аватарки бота MAX", font=load_font(38, True), fill=rgb("#0F1F2E"))
-    d.text((margin, 74), "Квадрат 500×500 PNG · проверим, как смотрится в круге и в уменьшенном виде", font=load_font(21), fill=rgb("#64748B"))
+    d.text((margin, 26), "Варианты аватарки бота MAX", font=load_font(38, True), fill=rgb("#0F1F2E"))
+    d.text((margin, 74), "Квадрат 500×500 PNG · готово к загрузке в карточку бота", font=load_font(21), fill=rgb("#64748B"))
     for idx, (title, subtitle, image) in enumerate(options):
         col, row = idx % 2, idx // 2
         x = margin + col * (card_w + gap)
         y = title_h + row * (card_h + gap)
         d.rounded_rectangle((x, y, x + card_w, y + card_h), radius=24, fill=(255, 255, 255))
         avatar = image.convert("RGB").resize((450, 450), Image.Resampling.LANCZOS)
-        sheet.paste(avatar, (x + 25, y + 22))
-        # Круглая миниатюра 64 px для проверки читаемости.
-        mini = avatar.resize((64, 64), Image.Resampling.LANCZOS)
-        mask = Image.new("L", (64, 64), 0)
-        ImageDraw.Draw(mask).ellipse((0, 0, 63, 63), fill=255)
-        sheet.paste(mini, (x + 412, y + 500), mask)
-        d.text((x + 28, y + 490), title, font=load_font(26, True), fill=rgb("#0F1F2E"))
-        d.text((x + 28, y + 526), subtitle, font=load_font(19), fill=rgb("#64748B"))
+        sheet.paste(avatar, (x + 25, y + 20))
+        d.text((x + 28, y + 480), title, font=load_font(26, True), fill=rgb("#0F1F2E"))
+        d.text((x + 28, y + 517), subtitle, font=load_font(19), fill=rgb("#64748B"))
     sheet.save(path, "PNG", optimize=True)
 
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     builders = [
-        ("option-1-house-bolt", "1 · Дом и молния", "Классика: оплата дома, электроэнергия. Самый универсальный.", option_house),
-        ("option-2-bulb", "2 · Лампочка с молнией", "Тепло и дружелюбно, меньше про «оплату», больше про свет.", option_bulb),
-        ("option-3-mascot", "3 · Маскот-молния", "Живой персонаж с галочкой: подходит разговорному боту.", option_mascot),
-        ("option-4-shield", "4 · Щит и галочка", "Надёжность и подтверждённая оплата; чуть строже.", option_shield),
+        ("option-1-house-bolt", "1 · Дом и молния", "Классика: дом, свет и оплата. Универсальный вариант.", option_house),
+        ("option-2-bulb", "2 · Лампочка с молнией", "Тепло и дружелюбно: про свет, а не про долги.", option_bulb),
+        ("option-3-mascot", "3 · Маскот-молния", "Живой персонаж с галочкой — для разговорного бота.", option_mascot),
+        ("option-4-shield", "4 · Щит и галочка", "Надёжность и подтверждённая оплата, чуть строже.", option_shield),
     ]
     options: list[tuple[str, str, Image.Image]] = []
     for filename, title, subtitle, builder in builders:
