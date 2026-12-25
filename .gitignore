@@ -16,6 +16,10 @@ backups/
 .env.*
 !.env.example
 
+# Presentation build intermediates
+demo/video_parts/
+demo/audio/padded/
+
 # Editors / OS
 .idea/
 .vscode/
