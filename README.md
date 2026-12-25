@@ -39,6 +39,14 @@ data/                  # (создаётся) SQLite и загруженные �
 backups/               # (создаётся) резервные копии
 ```
 
+## Аватарка бота
+
+Варианты в `assets/avatar/` (500×500 PNG, готовы к загрузке в карточку бота MAX):
+`option-1-house-bolt.png`, `option-2-bulb.png`, `option-3-mascot.png`, `option-4-shield.png`.
+Общий предпросмотр — `assets/avatar/preview.png`. Пересобрать: `python scripts/make_avatars.py`.
+
+Требования MAX к логотипу бота: 500×500 px, JPG/PNG, до 5 МБ, 1:1.
+
 ## Доступ к панели после развёртывания
 
 - URL: `https://energo.aillix.ru/admin`
