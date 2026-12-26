@@ -216,7 +216,7 @@ def test_recalc_tolerance_debt_carryover_and_two_missed_periods(settings):
         db.close()
 
 
-def test_recalc_opening_balance_credit_and_tariff_change(settings):
+def test_reference_opening_balances_do_not_affect_2027_charges_and_tariff_change(settings):
     data = prepare_db(settings, owners=("Иванов", "Петров"))
     owner1, owner2 = data["owner_ids"]
     period_id = data["period_id"]
@@ -226,25 +226,39 @@ def test_recalc_opening_balance_credit_and_tariff_change(settings):
         period.tariff = Decimal("15.95")
         period.mop = Decimal("400.00")
         owner = db.get(Owner, owner1)
-        owner.opening_balance = Decimal("1000.00")  # переплата с 01.01.2027
+        owner.opening_balance = Decimal("1000.00")  # справочно: переплата на 01.01.2027
         owner2_obj = db.get(Owner, owner2)
-        owner2_obj.opening_balance = Decimal("-200.00")  # долг с 01.01.2027
+        owner2_obj.opening_balance = Decimal("-200.00")  # справочно: долг на 01.01.2027
         db.commit()
+
+        # С 01.01.2027 — чистый лист: справочные балансы в расчёт не входят.
         p1 = db.scalar(select(Payment).where(Payment.owner_id == owner1, Payment.period_id == period_id))
-        _add_full_submission(db, p1, reading="1100", amount="995.00")  # 1995 - 1000 переплаты = 995
+        p2 = db.scalar(select(Payment).where(Payment.owner_id == owner2, Payment.period_id == period_id))
+        billing.recalc_all_payments(db, commit=True)
+        db.expire_all()
+        p1 = db.get(Payment, p1.id)
+        p2 = db.get(Payment, p2.id)
+        assert p1.balance_in == Decimal("0.00") and p2.balance_in == Decimal("0.00")
+        assert p1.due_total == Decimal("400.00") and p2.due_total == Decimal("400.00")
+        assert db.get(Owner, owner1).opening_balance == Decimal("1000.00")  # справочная сумма сохранена
+        assert db.get(Owner, owner2).opening_balance == Decimal("-200.00")
+
+        _add_full_submission(db, p1, reading="1100", amount="1995.00")
         result1 = billing.recalc_payment(db, p1.id, commit=True)
         assert result1.status == STATUS_CONFIRMED
-        assert result1.balance_in == Decimal("1000.00")
-        assert result1.due_total == Decimal("995.00")
+        assert result1.balance_in == Decimal("0.00")
+        assert result1.due_total == Decimal("1995.00")
         assert result1.balance_out == Decimal("0.00")
 
-        p2 = db.scalar(select(Payment).where(Payment.owner_id == owner2, Payment.period_id == period_id))
-        _add_full_submission(db, p2, reading="1100", amount="2195.00")  # 1995 + 200 долга
+        db.refresh(p2)
+        _add_full_submission(db, p2, reading="1100", amount="1995.00")
         result2 = billing.recalc_payment(db, p2.id, commit=True)
         assert result2.status == STATUS_CONFIRMED
-        assert result2.balance_in == Decimal("-200.00")
-        assert result2.due_total == Decimal("2195.00")
+        assert result2.balance_in == Decimal("0.00")
+        assert result2.due_total == Decimal("1995.00")
         assert result2.balance_out == Decimal("0.00")
+        assert db.get(Owner, owner1).opening_balance == Decimal("1000.00")
+        assert db.get(Owner, owner2).opening_balance == Decimal("-200.00")
 
         # Меняем тариф и МОП периода: пересчитываются все платежи.
         ok, message = admin_actions.save_period_tariff(db, period_id, "20", "500", actor="test")
@@ -252,8 +266,8 @@ def test_recalc_opening_balance_credit_and_tariff_change(settings):
         db.expire_all()
         p2_after = db.get(Payment, p2.id)
         assert p2_after.charge == Decimal("2500.00")  # 100 × 20 + 500
-        assert p2_after.due_total == Decimal("2700.00")  # + 200 долга
-        assert p2_after.status == STATUS_UNDERPAID  # 2195 < 2700 - 27
+        assert p2_after.due_total == Decimal("2500.00")
+        assert p2_after.status == STATUS_UNDERPAID  # 1995 < 2500 - 25
     finally:
         db.close()
 
@@ -509,9 +523,19 @@ def test_excel_import_creates_15_owners_merges_admin_and_queues_errors(tmp_path:
         assert db.get(Owner, owner1.id).opening_balance == Decimal("-100.00")
         assert db.get(Owner, owner1.id).opening_balance_manual is True
         payments = list(db.scalars(select(Payment).join(Payment.period).where(Period.code == "2027-01")).all())
+        # Справочные балансы не влияют на январь: у всех к оплате только МОП 400 ₽.
+        assert len(payments) == 15
+        assert all(p.charge == Decimal("400.00") for p in payments)
+        assert all(p.balance_in == Decimal("0.00") for p in payments)
+        assert all(p.due_total == Decimal("400.00") for p in payments)
+        assert all(p.balance_out == Decimal("-400.00") for p in payments)
         p1 = next(p for p in payments if p.owner_id == owner1.id)
-        assert p1.charge == Decimal("400.00")
-        assert p1.due_total == Decimal("500.00")  # 400 МОП + 100 долг
+        db.refresh(p1)
+        assert p1.balance_in == Decimal("0.00")
+        assert p1.due_total == Decimal("400.00")  # справочный долг 100 ₽ не переносится в начисление
+        owner1_after = db.get(Owner, owner1.id)
+        assert owner1_after.opening_balance == Decimal("-100.00")  # справочная сумма сохранена
+        assert owner1_after.opening_balance_manual is True
     finally:
         db.close()
         dispose_db()

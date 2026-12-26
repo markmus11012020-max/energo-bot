@@ -252,8 +252,9 @@ def evaluate_readings(
 
 
 def _balance_before(db: Session, payment: Payment) -> Decimal:
-    owner = payment.owner
-    balance = calc.q2(owner.opening_balance or 0)
+    # С 01.01.2027 расчёты начинаются с чистого листа: справочный opening_balance
+    # (расчётный баланс на 01.01.2027 для сверки в панели) в начисления не переносится.
+    balance = ZERO
     for prior in _prior_payments(db, payment.owner_id, payment.period.code):
         charge = prior.charge
         if charge is None:

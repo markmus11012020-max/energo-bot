@@ -215,7 +215,8 @@ def test_new_admin_pages_qr_tariff_readings_and_review(settings):
 
         # Карточка собственника: баланс, счётчики, смена базового показания.
         r = client.get(f"/admin/owners/{owner1}")
-        assert r.status_code == 200 and "Баланс на 01.01.2027" in r.text and "Счётчики и базовые показания" in r.text
+        assert r.status_code == 200 and "расчётный баланс на 01.01.2027" in r.text and "Счётчики и базовые показания" in r.text
+        assert "только для сверки" in r.text.lower() or "не влияет" in r.text.lower()
         csrf = _csrf(r.text)
         r = client.post(
             f"/admin/owners/{owner1}/meters/{meter1_id}",

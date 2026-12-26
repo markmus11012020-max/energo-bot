@@ -113,7 +113,7 @@ def cmd_import_excel(settings: Settings, file_path: str) -> int:
         print("Записей истории:", summary["entries"])
         print("Групп с ошибками:", summary["errors"])
         print("Открытых замечаний:", summary["open_issues"])
-        print("Балансы на 01.01.2027 (оплачено − начислено):")
+        print("Справочные расчётные балансы на 01.01.2027 (не влияют на начисления с 2027 года; только для сверки в панели):")
         for name, balance in summary["owner_balances"].items():
             print(f"  {name}: {balance}")
         return 0

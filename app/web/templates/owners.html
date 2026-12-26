@@ -86,6 +86,7 @@
           <td>
             <div>{{ owner.unit or '—' }}</div>
             {% if owner.share %}<div class="cell-sub">доля {{ owner.share }}</div>{% endif %}
+            <div class="cell-sub">Справочно на 01.01.2027: {{ owner.opening_balance|money }}</div>
           </td>
           <td>
             {% if owner.max_user_id %}

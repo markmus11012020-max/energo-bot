@@ -877,7 +877,8 @@ def import_workbook(
         reasons = list(dict.fromkeys(reasons))
         provisional = bool(reasons)
         owner.opening_balance_note = (
-            "Перенесено из Excel 2024–2026: фактически оплачено − начислено по показаниям."
+            "Справочно на 01.01.2027 (не влияет на начисления с 2027 года): "
+            "оплачено − начислено по показаниям."
             + (f" Предварительно: {'; '.join(reasons)}." if provisional else "")
         )
         if provisional:
@@ -893,7 +894,8 @@ def import_workbook(
                     field="opening_balance",
                     raw_value=str(balance),
                     message=(
-                        f"Баланс на 01.01.2027 ({calc.format_money_ru(balance)}) рассчитан предварительно: "
+                        f"Справочный расчётный баланс на 01.01.2027 ({calc.format_money_ru(balance)}) "
+                        "рассчитан предварительно (не влияет на начисления с 2027 года): "
                         + "; ".join(reasons)
                         + ". Проверьте сумму в карточке собственника и при необходимости исправьте."
                     ),

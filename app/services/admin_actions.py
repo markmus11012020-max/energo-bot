@@ -366,7 +366,7 @@ def update_owner(
     if opening_balance is not None:
         ok, balance_value = parse_signed_amount(opening_balance)
         if not ok:
-            return False, "Некорректный баланс на 01.01.2027. Укажите число, например -500 или 1200,50 (минус — долг, плюс — переплата)."
+            return False, "Некорректный справочный баланс на 01.01.2027. Укажите число, например -500 или 1200,50 (минус — долг, плюс — переплата)."
     if opening_balance_note is not None and len(opening_balance_note) > 1000:
         return False, "Слишком длинная заметка к балансу (максимум 1000 символов)."
     was_payer = owner.is_payer

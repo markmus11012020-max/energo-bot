@@ -36,9 +36,9 @@
           <input id="share" name="share" type="text" maxlength="60" value="{{ owner.share }}">
         </div>
         <div class="field">
-          <label for="opening_balance">Баланс на 01.01.2027, ₽</label>
+          <label for="opening_balance">Справочно: расчётный баланс на 01.01.2027, ₽</label>
           <input id="opening_balance" name="opening_balance" type="text" inputmode="decimal" value="{{ '%.2f'|format(owner.opening_balance) if owner.opening_balance is not none else '' }}" placeholder="минус — долг, плюс — переплата">
-          <span class="hint">Переносится в первое начисление 2027 года. Положительное значение — переплата, отрицательное — долг. Сохранение помечает баланс как заданный вручную (импорт его не перезапишет).</span>
+          <span class="hint">Только для сверки в панели администратора. На начисления с 01.01.2027 не влияет — расчёты начинаются с чистого листа. Положительное значение — переплата, отрицательное — долг.</span>
         </div>
         <div class="field">
           <label>Роль</label>
