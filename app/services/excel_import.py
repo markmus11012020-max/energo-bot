@@ -365,6 +365,44 @@ def parse_workbook(source: bytes | str | io.BytesIO) -> RawWorkbook:
     return RawWorkbook(blocks=blocks, sheets=list(available))
 
 
+def group_gross_charge(group: RawGroup) -> Decimal | None:
+    """Начисление за месяц по показаниям, без переносов долга/переплаты внутри ячейки «Итого».
+
+    В Excel в колонке «Итого» встречаются ручные корректировки:
+    `=F*G+H-615` (зачёт январской переплаты) и `=F*G+H+1580` (добавлен долг января),
+    а также опечатки. Для честного баланса «оплачено − начислено» считаем начисление
+    заново по потреблению, тарифу и МОП; переносы прошлых периодов не должны учитываться дважды.
+    """
+    total = Decimal("0")
+    for entry in group.entries:
+        if any(_is_error(entry.raw(k)) for k in ERROR_FIELDS):
+            return None
+        cons = _number(entry.consumption)
+        tariff = _number(entry.tariff)
+        mop_value = _number(entry.mop)
+        total_cell = _number(entry.total)
+        if cons is not None and tariff is not None:
+            total += calc.q2(cons * tariff + (mop_value or Decimal("0")))
+            continue
+        if cons is not None and tariff is None:
+            if total_cell is not None:
+                total += calc.q2(total_cell)
+                continue
+            return None
+        # Нулевое/отсутствующее потребление: начисление только МОП (или итог из Excel).
+        if mop_value is not None and (total_cell is None or abs(total_cell - mop_value) < Decimal("0.01")):
+            total += calc.q2(mop_value)
+        elif total_cell is not None:
+            total += calc.q2(total_cell)
+        elif cons == 0 and mop_value is None and tariff is not None:
+            continue
+        elif all(_text(entry.raw(k)) == "" for k in ("prev", "now", "consumption", "total", "paid")):
+            continue
+        else:
+            return None
+    return calc.q2(total)
+
+
 def _final_block(workbook: RawWorkbook) -> RawBlock:
     blocks_2026 = [b for b in workbook.blocks if b.sheet == "2026"]
     if not blocks_2026:
@@ -607,6 +645,7 @@ def import_workbook(
     # 5. История: месяцы и записи.
     matched_entries: list[tuple[str, int, RawEntry, list[str]]] = []
     error_groups: list[dict[str, Any]] = []
+    provisional_reasons: dict[int, list[str]] = {}
     all_parsed = _parse_all_entries(workbook)
     for block, group, slot in all_parsed:
         # На всякий случай не сопоставляем будущие/битые блоки без даты.
@@ -639,15 +678,14 @@ def import_workbook(
         # Также ошибка, если показание/итог пустые там, где должна быть формула? Нет: пустые допустимы.
         has_error = bool(bad_cells)
 
+        totals = [_number(e.total) for e in group.entries]
+        numeric_totals = [t for t in totals if t is not None]
+        excel_total = calc.q2(sum(numeric_totals, Decimal("0"))) if numeric_totals else None
+        gross_charge = group_gross_charge(group) if not has_error else None
         charged: Decimal | None = None
         if not has_error:
-            totals = [_number(e.total) for e in group.entries]
-            numeric_totals = [t for t in totals if t is not None]
-            if numeric_totals:
-                charged = calc.q2(sum(numeric_totals, Decimal("0")))
-            else:
-                # Если все итоги пустые/нулевые — начисление 0 (например, Анна Кузнецова без показаний).
-                charged = Decimal("0.00")
+            # Начисление по показаниям, чтобы не задваивать переносы переплаты/долга из Excel.
+            charged = gross_charge if gross_charge is not None else (excel_total if excel_total is not None else Decimal("0.00"))
         paid_values = [p for e in group.entries if (p := _number(e.paid)) is not None]
         paid = calc.q2(sum(paid_values, Decimal("0"))) if paid_values else None
 
@@ -659,6 +697,30 @@ def import_workbook(
                     notes.append(txt)
 
         owner = owners_by_slot.get(slot) if slot is not None else None
+        mismatch_note = ""
+        if (
+            not has_error
+            and gross_charge is not None
+            and excel_total is not None
+            and abs(gross_charge - excel_total) >= Decimal("0.01")
+        ):
+            mismatch_note = (
+                f"В Excel «Итого» {calc.format_money_ru(excel_total)} — расхождение с начислением "
+                f"по показаниям {calc.format_money_ru(gross_charge)}; для баланса взято начисление по показаниям"
+            )
+            notes.append(mismatch_note)
+        if owner is not None:
+            month_name = month_title(block.year, block.month)
+            if has_error:
+                provisional_reasons.setdefault(owner.id, []).append(f"{month_name}: ошибки в данных Excel")
+            elif mismatch_note and not any("учтено" in n.lower() for n in notes):
+                provisional_reasons.setdefault(owner.id, []).append(
+                    f"{month_name}: расхождение «Итого» и начисления по показаниям"
+                )
+            if any("излишне перечислен" in n.lower() for n in notes):
+                provisional_reasons.setdefault(owner.id, []).append(
+                    f"{month_name}: примечание об излишне перечисленных суммах"
+                )
         entry = HistoryEntry(
             month_id=month.id,
             owner_id=owner.id if owner is not None else None,
@@ -794,10 +856,6 @@ def import_workbook(
     valid_entries = list(
         db.scalars(select(HistoryEntry).where(HistoryEntry.owner_id.is_not(None))).all()
     )
-    errors_by_owner: set[int] = set()
-    for error in error_groups:
-        if error["owner"] is not None:
-            errors_by_owner.add(error["owner"].id)
 
     balance_by_owner: dict[int, Decimal] = {owner.id: Decimal("0.00") for owner in owners_by_slot.values()}
     for entry in valid_entries:
@@ -812,12 +870,14 @@ def import_workbook(
             continue
         balance = balance_by_owner.get(owner.id, Decimal("0.00"))
         owner.opening_balance = balance
-        provisional = owner.id in errors_by_owner or any(
-            m.base_reading is None for m in db.scalars(select(Meter).where(Meter.owner_id == owner.id)).all()
-        )
+        reasons = list(provisional_reasons.get(owner.id, []))
+        if any(m.base_reading is None for m in db.scalars(select(Meter).where(Meter.owner_id == owner.id)).all()):
+            reasons.append("не задано базовое показание")
+        reasons = list(dict.fromkeys(reasons))
+        provisional = bool(reasons)
         owner.opening_balance_note = (
-            "Перенесено из Excel 2024–2026: фактически оплачено − начислено."
-            + (" Предварительно: есть ошибки импорта — проверьте." if provisional else "")
+            "Перенесено из Excel 2024–2026: фактически оплачено − начислено по показаниям."
+            + (f" Предварительно: {'; '.join(reasons)}." if provisional else "")
         )
         if provisional:
             db.add(
@@ -833,7 +893,8 @@ def import_workbook(
                     raw_value=str(balance),
                     message=(
                         f"Баланс на 01.01.2027 ({calc.format_money_ru(balance)}) рассчитан предварительно: "
-                        "в истории есть ошибки или не хватает базового показания. Проверьте сумму в карточке собственника."
+                        + "; ".join(reasons)
+                        + ". Проверьте сумму в карточке собственника и при необходимости исправьте."
                     ),
                 )
             )

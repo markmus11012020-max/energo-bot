@@ -29,6 +29,63 @@ from app.services.settings_service import ensure_default_settings, set_setting
 from conftest import prepare_db
 
 
+def test_group_gross_charge_ignores_embedded_balance_transfers():
+    from app.services.excel_import import RawEntry, RawGroup, group_gross_charge
+
+    # Февраль 2026, Гульназ: в Excel «Итого» = 70×15,65+500−615 = 980,50 (зачёт январской переплаты).
+    # Для баланса берём начисление по показаниям 1595,50, иначе переплата 615 задвоится.
+    group = RawGroup(
+        row=42,
+        number=11,
+        name="Елена WebWellness",
+        phone="89061254234",
+        entries=[
+            RawEntry(
+                row=42,
+                premise=41.7,
+                prev=5893,
+                now=5963,
+                consumption=70,
+                tariff=15.65,
+                mop=500,
+                total=980.5,
+                paid=977,
+                phone="89061254234",
+                paid_date=None,
+                note="переплата января 615 руб. (учтено)",
+                extra=None,
+            )
+        ],
+    )
+    assert group_gross_charge(group) == Decimal("1595.50")
+
+    # Февраль 2026, Сергей М.: в «Итого» добавлен долг января 1580 — начисление по показаниям 1798,95.
+    group2 = RawGroup(
+        row=52,
+        number=17,
+        name="Сергей М.",
+        phone="89879897393",
+        entries=[
+            RawEntry(
+                row=52,
+                premise="окна",
+                prev=5140,
+                now=5223,
+                consumption=83,
+                tariff=15.65,
+                mop=500,
+                total=3378.95,
+                paid=3350,
+                phone="89879897393",
+                paid_date=None,
+                note="доплата с января 1580 руб.(учтено)",
+                extra=None,
+            )
+        ],
+    )
+    assert group_gross_charge(group2) == Decimal("1798.95")
+
+
 def test_calc_core_tolerance_mop_balance_and_reconcile():
     # Допуск max(15 ₽, 1%)
     assert calc.tolerance(Decimal("1000.00")) == Decimal("15.00")
