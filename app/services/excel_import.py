@@ -8,7 +8,7 @@ from __future__ import annotations
 - ошибки `?` и `#VALUE!` не ломают импорт, а попадают в очередь администратора (import_issues);
 - базовые показания и обычный расход для проверки скачков берутся из последних валидных значений;
 - долги и переплаты (оплачено − начислено) переносятся на 01.01.2027 в opening_balance;
-- служебная карточка «Администратор» объединяется с карточкой 14 (Юренков Денис Викторович).
+- служебная карточка «Администратор» объединяется с карточкой 9 (Гульназ — создатель бота);
 """
 
 import io
@@ -48,7 +48,8 @@ from .settings_service import set_setting
 
 logger = logging.getLogger(__name__)
 
-FINAL_SLOT = 14
+FINAL_SLOT = 14  # карточка Юренкова (плательщик по QR)
+ADMIN_SLOT = 9  # Гульназ — создатель бота и администратор
 FINAL_OWNER_OVERRIDE = "Юренков Денис Викторович"
 SHEET_ORDER = ["2024", "2025", "2026"]
 
@@ -573,6 +574,9 @@ def import_workbook(
     owners_by_slot: dict[int, Owner] = {}
     owner_labels: dict[int, list[str]] = {}
     owner_group_row: dict[int, int] = {}
+    # Прежние администраторы (служебная карточка «Администратор» или ошибочно назначенный
+    # Юренков): снимок делаем до обновления флажков is_admin, чтобы перенести привязку MAX.
+    previous_admins = list(db.scalars(select(Owner).where(Owner.is_admin.is_(True))).all())
     for group, slot in final_groups:
         defaults = _extract_owner_defaults(group, slot)
         owner = db.scalar(select(Owner).where(Owner.source_key == f"final:{slot}"))
@@ -582,7 +586,7 @@ def import_workbook(
                 unit=defaults["unit"],
                 phone=defaults["phone"],
                 is_payer=True,
-                is_admin=(slot == FINAL_SLOT),
+                is_admin=(slot == ADMIN_SLOT),
                 invite_token=new_invite_token(),
                 source_key=f"final:{slot}",
                 notes="Импортировано из Excel (декабрь 2026)",
@@ -594,8 +598,7 @@ def import_workbook(
             owner.unit = defaults["unit"]
             owner.phone = defaults["phone"]
             owner.is_payer = True
-            if slot == FINAL_SLOT:
-                owner.is_admin = True
+            owner.is_admin = (slot == ADMIN_SLOT)
         owner_labels[slot] = defaults["labels"]
         owners_by_slot[slot] = owner
         owner_group_row[slot] = group.row
@@ -609,15 +612,13 @@ def import_workbook(
                 meter.is_active = True
         db.flush()
 
-    # 3. Объединяем служебную карточку администратора с карточкой 14 (если она есть).
-    target_admin = owners_by_slot.get(FINAL_SLOT)
+    # 3. Администратор — Гульназ (слот 9, создатель бота). Переносим MAX-привязку
+    # с прежней служебной карточки или с ошибочно назначенного Юренкова (слот 14).
+    target_admin = owners_by_slot.get(ADMIN_SLOT)
     if target_admin is not None:
-        admins = list(
-            db.scalars(
-                select(Owner).where(Owner.is_admin.is_(True), Owner.id != target_admin.id)
-            ).all()
-        )
-        for legacy in admins:
+        for legacy in previous_admins:
+            if legacy.id == target_admin.id:
+                continue
             if legacy.max_user_id is not None and target_admin.max_user_id is None:
                 legacy_max = legacy.max_user_id
                 legacy.max_user_id = None

@@ -455,11 +455,14 @@ def test_excel_import_creates_15_owners_merges_admin_and_queues_errors(tmp_path:
         names = {o.full_name for o in owners}
         assert "Администратор" not in names and "Собственник 1" not in names
         by_slot = {o.source_key: o for o in owners}
-        admin_owner = by_slot["final:14"]
-        assert admin_owner.full_name == "Юренков Денис Викторович"
+        admin_owner = by_slot["final:9"]
         assert admin_owner.is_admin and admin_owner.is_payer
         assert admin_owner.max_user_id == 7777
         assert admin_owner.linked_at == datetime(2026, 12, 1)
+        # Юренков (слот 14) — плательщик по QR, но не администратор.
+        yurenkov = by_slot["final:14"]
+        assert yurenkov.full_name == "Юренков Денис Викторович"
+        assert not yurenkov.is_admin and yurenkov.max_user_id is None
         # 15 строк оплат за январь 2027 и тариф/МОП по умолчанию
         period = db.scalar(select(Period).where(Period.code == "2027-01"))
         assert period.tariff == Decimal("15.9500") and period.mop == Decimal("400.00")

@@ -304,8 +304,11 @@ def test_admin_import_upload_and_history_pages(settings):
         try:
             owners = list(db.scalars(select(Owner)).all())
             assert len(owners) == 15
-            target = next(o for o in owners if o.source_key == "final:14")
-            assert target.is_admin and target.full_name == "Юренков Денис Викторович"
+            target = next(o for o in owners if o.source_key == "final:9")
+            assert target.is_admin and target.is_payer
+            yurenkov = next(o for o in owners if o.source_key == "final:14")
+            assert yurenkov.full_name == "Юренков Денис Викторович"
+            assert not yurenkov.is_admin and yurenkov.max_user_id is None
             assert not any(o.full_name == "Администратор" for o in owners)
             period = db.scalar(select(Period).where(Period.code == "2027-01"))
             assert period.tariff == Decimal("15.9500") and period.mop == Decimal("400.00")
