@@ -242,13 +242,13 @@ def header(img: Image.Image, kicker: str, title: str, subtitle: str | None = Non
     return y
 
 
-def footer(img: Image.Image, number: int) -> None:
+def footer(img: Image.Image, number: int, total: int = 10) -> None:
     d = ImageDraw.Draw(img, "RGBA")
     d.line((96, 990, 1824, 990), fill=(255, 255, 255, 26), width=2)
     av = avatar_circle(34)
     img.paste(av, (96, 1005), av)
     d.text((144, 1022), "Энерго-бот · оплата электроэнергии в MAX", font=font(20), fill=(173, 198, 214, 225), anchor="lm")
-    d.text((1824, 1022), f"{number:02d} / 10", font=font(20, "semibold"), fill=(173, 198, 214, 225), anchor="rm")
+    d.text((1824, 1022), f"{number:02d} / {total:02d}", font=font(20, "semibold"), fill=(173, 198, 214, 225), anchor="rm")
 
 
 def card(img: Image.Image, box: tuple[int, int, int, int], radius: int = 28, fill=(255, 255, 255, 12), outline=(255, 255, 255, 36), width: int = 2, shadow: bool = False) -> None:
