@@ -247,3 +247,17 @@ details.card > summary h2 { display: inline-flex; align-items: center; gap: 6px;
   .tariff-form .field { width: 100%; }
   .tariff-form > div:last-child { width: 100%; }
 }
+
+/* Список собственников: компактная таблица без горизонтальной прокрутки */
+.owners-table { table-layout: fixed; width: 100%; }
+.owners-table th, .owners-table td { white-space: normal; overflow-wrap: anywhere; }
+.owners-table th:nth-child(1) { width: 27%; }
+.owners-table th:nth-child(2) { width: 14%; }
+.owners-table th:nth-child(3) { width: 12%; }
+.owners-table th:nth-child(4) { width: 30%; }
+.owners-table th:nth-child(5) { width: 17%; }
+.owners-table .invite-row { min-width: 0; width: 100%; }
+.owners-table .owner-last { margin-top: 5px; font-size: 12px; line-height: 1.4; color: var(--muted); }
+.owners-table .owner-last span:first-child { font-weight: 650; color: #475569; }
+.owner-actions { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
+.owner-actions .btn { padding-left: 6px; padding-right: 6px; white-space: nowrap; }

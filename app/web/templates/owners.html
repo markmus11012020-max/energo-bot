@@ -61,12 +61,11 @@
   </div>
   {% if rows %}
   <div class="table-wrap">
-    <table>
+    <table class="owners-table">
       <thead>
         <tr>
           <th>Собственник</th>
           <th>Объект / доля</th>
-          <th>Последние сданные показания <span class="muted" style="font-weight:500;">(справочно)</span></th>
           <th>Привязка MAX</th>
           <th>Ссылка-приглашение</th>
           <th></th>
@@ -76,22 +75,22 @@
         {% for row in rows %}
         {% set owner = row.owner %}
         <tr>
-          <td>
+          <td class="owner-cell">
             <div class="cell-main">{{ owner.full_name }}</div>
             <div class="owner-line" style="margin-top: 4px;">
               {% if owner.is_admin %}<span class="badge badge-info">Администратор</span>{% endif %}
               {% if owner.is_payer %}<span class="badge badge-muted">Плательщик</span>{% else %}<span class="badge badge-muted">Не платит</span>{% endif %}
               {% if owner.linked_at %}<span class="cell-sub">в MAX с {{ owner.linked_at|localdate(tz_name) }}</span>{% endif %}
             </div>
+            <div class="owner-last">
+              <span>Последние сданные показания (справочно):</span> {{ row.latest.brief }}
+              {% if row.latest.period %}<span class="muted">· {{ period_label(row.latest.period) }}{% if row.latest.submitted_at %} · {{ row.latest.submitted_at.strftime('%d.%m.%Y') }}{% endif %}</span>{% endif %}
+            </div>
           </td>
           <td>
             <div>{{ owner.unit or '—' }}</div>
             {% if owner.share %}<div class="cell-sub">доля {{ owner.share }}</div>{% endif %}
             <div class="cell-sub">Справочно на 01.01.2027: {{ owner.opening_balance|money }}</div>
-          </td>
-          <td class="small">
-            <div>{{ row.latest.brief }}</div>
-            {% if row.latest.period %}<div class="cell-sub">{{ period_label(row.latest.period) }}{% if row.latest.submitted_at %} · {{ row.latest.submitted_at.strftime('%d.%m.%Y') }}{% endif %}</div>{% endif %}
           </td>
           <td>
             {% if owner.max_user_id %}
@@ -113,8 +112,8 @@
             <span class="small muted">Ссылка появится после настройки бота</span>
             {% endif %}
           </td>
-          <td class="nowrap">
-            <div class="btn-row">
+          <td>
+            <div class="owner-actions">
               <a class="btn btn-sm" href="/admin/owners/{{ owner.id }}/readings">Показания</a>
               <a class="btn btn-sm" href="/admin/owners/{{ owner.id }}">Изменить</a>
             </div>
