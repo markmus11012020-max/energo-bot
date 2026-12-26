@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
 from app.config import Settings  # noqa: E402
 from app.constants import STATUS_PENDING  # noqa: E402
 from app.db import init_db, new_session  # noqa: E402
-from app.models import AdminUser, Owner, Payment, Period  # noqa: E402
+from app.models import AdminUser, Meter, Owner, Payment, Period  # noqa: E402
 from app.security import hash_password  # noqa: E402
 from app.services.backups import ensure_storage_dirs  # noqa: E402
 from app.services.max_client import MaxApiError  # noqa: E402
@@ -122,6 +122,16 @@ def prepare_db(
             db.add(owner)
             db.flush()
             owners_rows.append(owner)
+            db.add(
+                Meter(
+                    owner_id=owner.id,
+                    name="основной",
+                    sort_order=0,
+                    is_active=True,
+                    base_reading=1000,
+                    base_consumption=100,
+                )
+            )
             for period in periods:
                 db.add(Payment(period_id=period.id, owner_id=owner.id, status=STATUS_PENDING))
         db.commit()
@@ -159,7 +169,9 @@ class FakeMaxClient:
         self.fail_user_ids: set[int] = set()
         self._seq = 0
 
-    def send_message(self, user_id: int, text: str, buttons=None, notify: bool = True) -> dict[str, Any]:
+    def send_message(
+        self, user_id: int, text: str, buttons=None, notify: bool = True, image_url: str | None = None
+    ) -> dict[str, Any]:
         if user_id in self.fail_user_ids:
             raise MaxApiError(403, "chat.denied", "Bot was blocked by user")
         self._seq += 1
@@ -167,6 +179,7 @@ class FakeMaxClient:
             "user_id": user_id,
             "text": text,
             "buttons": buttons or [],
+            "image_url": image_url,
             "mid": f"fake-mid-{self._seq}",
         }
         self.messages.append(message)

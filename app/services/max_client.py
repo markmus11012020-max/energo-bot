@@ -126,18 +126,24 @@ class MaxClient:
         text: str,
         buttons: list[list[dict[str, Any]]] | None = None,
         notify: bool = True,
+        image_url: str | None = None,
     ) -> dict[str, Any]:
         text = (text or "").strip()
         if len(text) > 4000:
             text = text[:3990].rstrip() + "\n…"
         body: dict[str, Any] = {"text": text, "notify": notify}
+        attachments: list[dict[str, Any]] = []
+        if image_url:
+            attachments.append({"type": "image", "payload": {"url": str(image_url)}})
         if buttons:
-            body["attachments"] = [
+            attachments.append(
                 {
                     "type": "inline_keyboard",
                     "payload": {"buttons": buttons},
                 }
-            ]
+            )
+        if attachments:
+            body["attachments"] = attachments
         return self._request("POST", "/messages", params={"user_id": int(user_id)}, json=body)
 
     def answer_callback(self, callback_id: str, notification: str | None = None) -> dict[str, Any]:

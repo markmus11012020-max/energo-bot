@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}История{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>История 2024–2026</h1>
+    <p class="subtitle">Импортированные месячные блоки Excel: показания, начисления и оплаты</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn btn-sm" href="/admin/import">Импорт Excel</a>
+  </div>
+</div>
+
+{% if months %}
+<div class="chips">
+  {% for m in months %}
+  <a class="chip {{ 'active' if selected and selected.id == m.id else '' }}" href="/admin/history?month_id={{ m.id }}{% if selected_owner_id %}&owner_id={{ selected_owner_id }}{% endif %}">{{ m.title }}{% if m.issues_count %} · ⚠ {{ m.issues_count }}{% endif %}</a>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if selected %}
+<section class="card">
+  <div class="card-head">
+    <h2>{{ selected.title }} <span class="muted" style="font-weight: 500;">({{ selected.code }}, лист {{ selected.sheet_name }})</span></h2>
+    <span class="muted small">Записей: {{ entries|length }} из {{ selected.entries_count }}</span>
+  </div>
+  <div class="cards" style="margin-bottom: 14px;">
+    <div class="stat"><div class="stat-label">Тариф</div><div class="stat-value" style="font-size: 24px;">{{ selected.tariff if selected.tariff is not none else '—' }}</div><div class="stat-note">₽/кВт·ч</div></div>
+    <div class="stat"><div class="stat-label">Начислено по счёту</div><div class="stat-value" style="font-size: 24px;">{{ selected.total_billed|money }}</div><div class="stat-note">из блока Excel</div></div>
+    <div class="stat"><div class="stat-label">Оплачено</div><div class="stat-value" style="font-size: 24px;">{{ selected.total_paid|money }}</div><div class="stat-note">{{ selected.note }}</div></div>
+    <div class="stat {{ 'bad' if selected.issues_count else 'ok' }}"><div class="stat-label">Ошибки в месяце</div><div class="stat-value" style="font-size: 24px;">{{ selected.issues_count }}</div><div class="stat-note">записей с <code>?</code>/<code>#VALUE!</code></div></div>
+  </div>
+
+  <form method="get" action="/admin/history" class="inline-form" style="margin-bottom: 12px;">
+    <input type="hidden" name="month_id" value="{{ selected.id }}">
+    <div class="field" style="min-width: 280px;">
+      <label class="small" for="owner_filter">Собственник</label>
+      <select id="owner_filter" name="owner_id" onchange="this.form.submit()">
+        <option value="">Все</option>
+        {% for o in owners %}
+        <option value="{{ o.id }}" {{ 'selected' if selected_owner_id == o.id else '' }}>{{ o.full_name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <noscript><button class="btn btn-sm" type="submit">Показать</button></noscript>
+  </form>
+
+  {% if entries %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Собственник из Excel</th>
+          <th>Помещение и показания</th>
+          <th class="num">Начислено</th>
+          <th class="num">Оплачено</th>
+          <th>Заметка</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in entries %}
+        {% set e = row.entry %}
+        <tr class="{{ 'row-warn' if e.has_error else '' }}">
+          <td>
+            <div class="cell-main">{{ row.owner.full_name if row.owner else e.owner_label }}</div>
+            <div class="cell-sub">{% if row.owner %}строка Excel: {{ e.owner_label }} · {% endif %}стр. {{ e.source_row }}{% if not row.owner %} · не входит в 15 плательщиков{% endif %}</div>
+            {% if e.has_error %}<span class="badge badge-bad">Ошибка в данных</span>{% endif %}
+          </td>
+          <td class="small">
+            {% for d in row.details %}
+            <div style="margin-bottom: 3px;"><strong>{{ d.premise if d.premise not in (none, '') else 'б/н' }}</strong>: {{ d.prev if d.prev not in (none, '') else '—' }} → {{ d.now if d.now not in (none, '') else '—' }} · расход {{ d.consumption if d.consumption not in (none, '') else '—' }} · тариф {{ d.tariff if d.tariff not in (none, '') else '—' }} · МОП {{ d.mop if d.mop not in (none, '') else '—' }} · итого {{ d.total if d.total not in (none, '') else '—' }}</div>
+            {% endfor %}
+          </td>
+          <td class="num">{{ e.charged|money if e.charged is not none else '—' }}</td>
+          <td class="num">{{ e.paid|money if e.paid is not none else '—' }}</td>
+          <td class="small" style="max-width: 280px;">{{ e.note or '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">За этот месяц записей нет.</div>
+  {% endif %}
+</section>
+{% else %}
+<div class="card"><div class="empty">История ещё не импортирована. Откройте <a href="/admin/import">«Импорт Excel»</a>.</div></div>
+{% endif %}
+{% endblock %}

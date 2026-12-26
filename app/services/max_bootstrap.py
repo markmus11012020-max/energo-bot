@@ -16,6 +16,7 @@ BOT_COMMANDS = [
     {"name": "start", "description": "Открыть главное меню"},
     {"name": "pay", "description": "Сдать чек и показания"},
     {"name": "payments", "description": "Данные о платежах"},
+    {"name": "requisites", "description": "Реквизиты и постоянный QR"},
     {"name": "summary", "description": "Общая сводка по дому"},
     {"name": "help", "description": "Помощь"},
 ]

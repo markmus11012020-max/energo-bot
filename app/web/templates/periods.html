@@ -35,6 +35,7 @@
           <th>Оплата за</th>
           <th>Открытие для сдачи</th>
           <th>Срок оплаты</th>
+          <th>Тариф / МОП</th>
           <th>Статус</th>
           <th>Сдали</th>
           <th></th>
@@ -52,12 +53,13 @@
           <td>{{ period.payment_for }}</td>
           <td class="nowrap">{{ period.opens_at|date_ru }}</td>
           <td class="nowrap">{{ period.due_date|date_ru }}</td>
+          <td class="nowrap small">{{ period.tariff if period.tariff is not none else '—' }} ₽/кВт·ч<br>{{ period.mop|money if period.mop is not none else '—' }}</td>
           <td>
             <span class="badge badge-{{ 'ok' if period.status == 'open' else 'muted' }}">{{ period_status_label(period.status) }}</span>
           </td>
           <td>
             <strong>{{ s.submitted }}</strong> из {{ s.total_due }}
-            <div class="cell-sub">подтв. {{ s.confirmed }} · проверка {{ s.on_review }} · не сдали {{ s.not_submitted }}</div>
+            <div class="cell-sub">подтв. {{ s.confirmed }} · проверка {{ s.on_review }}{% if s.underpaid %} · недоплата {{ s.underpaid }}{% endif %} · не сдали {{ s.not_submitted }}</div>
           </td>
           <td class="nowrap">
             <div class="btn-row">

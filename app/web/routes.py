@@ -29,6 +29,10 @@ from ..db import get_db, new_session
 from ..models import (
     AdminUser,
     AuditLog,
+    HistoryEntry,
+    HistoryMonth,
+    ImportIssue,
+    Meter,
     NotificationLog,
     Owner,
     Payment,
@@ -36,7 +40,7 @@ from ..models import (
     StoredFile,
 )
 from ..security import make_session_cookie, read_session_cookie, verify_password
-from ..services import admin_actions
+from ..services import admin_actions, billing, excel_import, requisites as requisites_service
 from ..services import payments as payments_service
 from ..services.files import is_image_mime, is_pdf_mime, resolve_file_path
 from ..services.invites import invite_url
@@ -133,10 +137,19 @@ templates.env.globals.update(
     period_status_label=lambda s: PERIOD_STATUS_LABELS.get(s, s),
     kind_label=lambda k: KIND_LABELS.get(k, k.replace("general_", "Напоминание ") if k.startswith("general_") else k),
     sub_label=lambda s: SUB_LABELS.get(s, s),
-    sub_badge=lambda s: {"draft": "muted", "received": "info", "confirmed": "ok", "rejected": "bad", "cancelled": "muted"}.get(s, "muted"),
+    sub_badge=lambda s: {
+        "draft": "muted",
+        "received": "info",
+        "confirmed": "ok",
+        "underpaid": "warn",
+        "rejected": "bad",
+        "cancelled": "muted",
+        "archived": "muted",
+    }.get(s, "muted"),
     is_image_mime=is_image_mime,
     is_pdf_mime=is_pdf_mime,
     period_label=period_label,
+    format_money_ru=payments_service.format_money,
 )
 
 
@@ -214,6 +227,43 @@ def root() -> RedirectResponse:
 def healthz(db: Session = Depends(get_db)) -> dict:
     db.execute(select(1))
     return {"status": "ok", "service": "energo-bot"}
+
+
+@router.get("/qr.png")
+def public_qr_png(db: Session = Depends(get_db)) -> Response:
+    req = requisites_service.get_requisites(db)
+    try:
+        data = requisites_service.qr_png_bytes(req)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=500, detail="Не удалось собрать QR из реквизитов") from exc
+    return Response(
+        content=data,
+        media_type="image/png",
+        headers={
+            "Cache-Control": "no-cache, max-age=0",
+            "Content-Disposition": 'inline; filename="qr-energo.png"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get("/qr")
+def public_qr_page(request: Request, db: Session = Depends(get_db)):
+    settings: Settings = request.app.state.settings
+    req = requisites_service.get_requisites(db)
+    payload = requisites_service.qr_payload(req)
+    return templates.TemplateResponse(
+        request=request,
+        name="qr_public.html",
+        context={
+            "req": req,
+            "payload": payload,
+            "qr_png_url": f"/qr.png?v={requisites_service.qr_version(req)}",
+            "requisites_text": requisites_service.requisites_text(req),
+            "base_url": settings.normalized_base_url,
+            "app_name": settings.app_name,
+        },
+    )
 
 
 @router.post("/webhook/max")
@@ -324,6 +374,20 @@ def dashboard(
     owners = list(db.scalars(select(Owner).order_by(Owner.id)).all())
     unlinked = [o for o in owners if o.is_payer and o.max_user_id is None]
     admins = [o for o in owners if o.is_admin and o.max_user_id is None]
+    payment_rows = []
+    for p in filtered:
+        sub = billing.current_full_submission(p)
+        reading_sum, kwh = billing.readings_summary(sub)
+        if kwh is None:
+            kwh = p.consumption
+        payment_rows.append(
+            {
+                "payment": p,
+                "reading": reading_sum,
+                "kwh": kwh,
+                "submitted_local": to_local_naive(db, p.last_submission_at),
+            }
+        )
 
     owner_map = {o.id: o for o in owners}
     period_map = {p.id: p for p in periods}
@@ -353,6 +417,7 @@ def dashboard(
             "periods": periods,
             "period": period,
             "payments": filtered,
+            "payment_rows": payment_rows,
             "all_payments_count": len(payments),
             "summary": summary,
             "summary_text": summary_text,
@@ -364,8 +429,41 @@ def dashboard(
             "ok": ok,
             "err": err,
             "today": today,
+            "review_payments_count": int(
+                db.scalar(
+                    select(func.count(Payment.id)).where(Payment.status == "data_received")
+                )
+                or 0
+            ),
+            "open_issues_count": int(
+                db.scalar(
+                    select(func.count(ImportIssue.id)).where(ImportIssue.status == "open")
+                )
+                or 0
+            ),
         },
         session=session,
+    )
+
+
+@router.post("/admin/periods/{period_id}/tariff")
+def period_tariff_save(
+    period_id: int,
+    tariff: str = Form(""),
+    mop: str = Form(""),
+    session: dict = Depends(verify_csrf),
+    db: Session = Depends(get_db),
+):
+    ok, message = admin_actions.save_period_tariff(
+        db, period_id, tariff, mop, actor=session.get("u", "admin")
+    )
+    return _redirect(
+        _with_flash(
+            f"/admin?period_id={period_id}",
+            ok=message if ok else None,
+            err=None if ok else message,
+            anchor="tariff",
+        )
     )
 
 
@@ -391,6 +489,15 @@ def payment_detail(
         ).all()
     )
     summary = payments_service.summary_for_period(db, payment.period_id)
+    current_sub = billing.current_full_submission(payment)
+    reading_rows: list[dict] = []
+    if current_sub is not None:
+        for reading in sorted(current_sub.readings, key=lambda r: (r.meter.sort_order if r.meter else 0, r.id or 0)):
+            reading_rows.append({"reading": reading, "meter": reading.meter})
+    try:
+        last_paid = billing.last_paid_info(db, payment)
+    except Exception:  # noqa: BLE001
+        last_paid = {}
     return _render(
         request,
         db,
@@ -403,10 +510,30 @@ def payment_detail(
             "submissions": submissions,
             "logs": logs,
             "summary": summary,
+            "current_sub": current_sub,
+            "reading_rows": reading_rows,
+            "last_paid": last_paid,
+            "breakdown": billing.format_breakdown(db, payment, current_sub),
             "ok": ok,
             "err": err,
         },
         session=session,
+    )
+
+
+@router.post("/admin/payments/{payment_id}/readings")
+async def payment_readings_fix(
+    payment_id: int,
+    request: Request,
+    session: dict = Depends(verify_csrf),
+    db: Session = Depends(get_db),
+):
+    form = await request.form()
+    ok, message = admin_actions.fix_payment_readings(
+        db, payment_id, {k: str(v) for k, v in form.items()}, actor=session.get("u", "admin")
+    )
+    return _redirect(
+        _with_flash(f"/admin/payments/{payment_id}", ok=message if ok else None, err=None if ok else message)
     )
 
 
@@ -501,6 +628,9 @@ def owner_edit_page(
     if owner is None:
         raise HTTPException(status_code=404, detail="Собственник не найден")
     payments_count = db.scalar(select(func.count(Payment.id)).where(Payment.owner_id == owner.id)) or 0
+    meters = list(
+        db.scalars(select(Meter).where(Meter.owner_id == owner.id).order_by(Meter.sort_order, Meter.id)).all()
+    )
     return _render(
         request,
         db,
@@ -508,6 +638,7 @@ def owner_edit_page(
         {
             "active_nav": "owners",
             "owner": owner,
+            "meters": meters,
             "invite_url": invite_url(db, owner),
             "bot_username": get_setting(db, "bot_username", ""),
             "token_configured": bool(request.app.state.settings.max_bot_token),
@@ -528,6 +659,9 @@ def owner_update(
     unit: str = Form(""),
     share: str = Form(""),
     notes: str = Form(""),
+    phone: str = Form(""),
+    opening_balance: str | None = Form(None),
+    opening_balance_note: str | None = Form(None),
     is_payer: str | None = Form(None),
     is_admin: str | None = Form(None),
     session: dict = Depends(verify_csrf),
@@ -542,10 +676,44 @@ def owner_update(
         is_payer=is_payer is not None,
         is_admin=is_admin is not None,
         notes=notes,
+        phone=phone,
+        opening_balance=opening_balance,
+        opening_balance_note=opening_balance_note,
         actor=session.get("u", "admin"),
     )
     return _redirect(
         _with_flash(f"/admin/owners/{owner_id}", ok=message if ok else None, err=None if ok else message)
+    )
+
+
+@router.post("/admin/owners/{owner_id}/meters/{meter_id}")
+def owner_meter_update(
+    owner_id: int,
+    meter_id: int,
+    request: Request,
+    name: str = Form(""),
+    base_reading: str = Form(""),
+    base_consumption: str = Form(""),
+    is_active: str | None = Form(None),
+    session: dict = Depends(verify_csrf),
+    db: Session = Depends(get_db),
+):
+    ok, message = admin_actions.update_meter(
+        db,
+        owner_id,
+        meter_id,
+        name=name,
+        base_reading_raw=base_reading,
+        base_consumption_raw=base_consumption,
+        is_active=is_active is not None,
+        actor=session.get("u", "admin"),
+    )
+    return _redirect(
+        _with_flash(
+            f"/admin/owners/{owner_id}#meters",
+            ok=message if ok else None,
+            err=None if ok else message,
+        )
     )
 
 
@@ -688,6 +856,229 @@ async def password_change(
 
 
 # ---------------------------------------------------------------------------
+# Реквизиты и QR, очередь проверки, история, импорт
+# ---------------------------------------------------------------------------
+
+@router.get("/admin/requisites")
+def requisites_page(
+    request: Request,
+    ok: str | None = None,
+    err: str | None = None,
+    session: dict = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    req = requisites_service.get_requisites(db)
+    payload = requisites_service.qr_payload(req)
+    return _render(
+        request,
+        db,
+        "requisites.html",
+        {
+            "active_nav": "requisites",
+            "req": req,
+            "fields": requisites_service.REQUISITE_FIELDS,
+            "payload": payload,
+            "qr_version": requisites_service.qr_version(req),
+            "qr_text": requisites_service.requisites_text(req),
+            "ok": ok,
+            "err": err,
+        },
+        session=session,
+    )
+
+
+@router.post("/admin/requisites")
+async def requisites_save(
+    request: Request,
+    session: dict = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    form = dict(await request.form())
+    if not hmac.compare_digest(session.get("csrf", ""), str(form.get("csrf_token", ""))):
+        raise HTTPException(status_code=400, detail="Неверный CSRF-токен. Обновите страницу.")
+    ok, message = requisites_service.save_requisites(db, {k: str(v) for k, v in form.items()})
+    if ok:
+        admin_actions.audit(db, session.get("u", "admin"), "requisites_updated", "settings", "", "Реквизиты и QR обновлены")
+        db.commit()
+    return _redirect(_with_flash("/admin/requisites", ok=message if ok else None, err=None if ok else message))
+
+
+@router.get("/admin/review")
+def review_page(
+    request: Request,
+    ok: str | None = None,
+    err: str | None = None,
+    session: dict = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    payments = list(
+        db.scalars(
+            select(Payment)
+            .where(Payment.status == "data_received")
+            .options()
+            .order_by(Payment.updated_at.desc())
+        ).all()
+    )
+    review_payments = []
+    for payment in payments:
+        review_payments.append(
+            {
+                "payment": payment,
+                "owner": db.get(Owner, payment.owner_id),
+                "period": db.get(Period, payment.period_id),
+            }
+        )
+    issues = list(
+        db.scalars(
+            select(ImportIssue)
+            .where(ImportIssue.status == "open")
+            .order_by(ImportIssue.id)
+        ).all()
+    )
+    owners = {o.id: o for o in db.scalars(select(Owner)).all()}
+    return _render(
+        request,
+        db,
+        "review.html",
+        {
+            "active_nav": "review",
+            "review_payments": review_payments,
+            "issues": issues,
+            "owners": owners,
+            "ok": ok,
+            "err": err,
+        },
+        session=session,
+    )
+
+
+@router.post("/admin/review/issues/{issue_id}")
+def issue_resolve(
+    issue_id: int,
+    request: Request,
+    resolution: str = Form(""),
+    action: str = Form("resolve"),
+    session: dict = Depends(verify_csrf),
+    db: Session = Depends(get_db),
+):
+    issue = db.get(ImportIssue, issue_id)
+    if issue is None:
+        raise HTTPException(status_code=404, detail="Замечание не найдено")
+    issue.status = "ignored" if action == "ignore" else "resolved"
+    issue.resolution = (resolution or "Закрыто администратором").strip()[:1000]
+    issue.resolved_by = session.get("u", "admin")
+    issue.resolved_at = utcnow()
+    admin_actions.audit(db, issue.resolved_by, "import_issue_closed", "import_issue", issue.id, issue.resolution)
+    db.commit()
+    return _redirect(_with_flash("/admin/review", ok="Замечание закрыто."))
+
+
+@router.get("/admin/history")
+def history_page(
+    request: Request,
+    month_id: int | None = None,
+    owner_id: int | None = None,
+    ok: str | None = None,
+    err: str | None = None,
+    session: dict = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    months = list(db.scalars(select(HistoryMonth).order_by(HistoryMonth.code.desc())).all())
+    selected = db.get(HistoryMonth, month_id) if month_id else (months[0] if months else None)
+    entries: list[HistoryEntry] = []
+    if selected is not None:
+        query = select(HistoryEntry).where(HistoryEntry.month_id == selected.id).order_by(HistoryEntry.owner_id, HistoryEntry.source_row)
+        if owner_id:
+            query = query.where(HistoryEntry.owner_id == owner_id)
+        entries = list(db.scalars(query).all())
+    owners = {o.id: o for o in db.scalars(select(Owner)).all()}
+    entry_rows = []
+    for entry in entries:
+        try:
+            details = json.loads(entry.details_json or "[]")
+        except ValueError:
+            details = []
+        entry_rows.append({"entry": entry, "details": details, "owner": owners.get(entry.owner_id)})
+    return _render(
+        request,
+        db,
+        "history.html",
+        {
+            "active_nav": "history",
+            "months": months,
+            "selected": selected,
+            "entries": entry_rows,
+            "owners": sorted(owners.values(), key=lambda o: o.full_name),
+            "selected_owner_id": owner_id,
+            "ok": ok,
+            "err": err,
+        },
+        session=session,
+    )
+
+
+@router.get("/admin/import")
+def import_page(
+    request: Request,
+    ok: str | None = None,
+    err: str | None = None,
+    session: dict = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    settings_map = get_all_settings(db)
+    return _render(
+        request,
+        db,
+        "import.html",
+        {
+            "active_nav": "import",
+            "last_import_at": settings_map.get("last_excel_import_at", ""),
+            "last_import_summary": settings_map.get("last_excel_import_summary", ""),
+            "history_months": int(db.scalar(select(func.count(HistoryMonth.id))) or 0),
+            "history_entries": int(db.scalar(select(func.count(HistoryEntry.id))) or 0),
+            "open_issues": int(
+                db.scalar(select(func.count(ImportIssue.id)).where(ImportIssue.status == "open")) or 0
+            ),
+            "ok": ok,
+            "err": err,
+        },
+        session=session,
+    )
+
+
+@router.post("/admin/import")
+async def import_submit(
+    request: Request,
+    session: dict = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    form = await request.form()
+    if not hmac.compare_digest(session.get("csrf", ""), str(form.get("csrf_token", ""))):
+        raise HTTPException(status_code=400, detail="Неверный CSRF-токен. Обновите страницу.")
+    upload = form.get("file")
+    if upload is None or not getattr(upload, "filename", ""):
+        return _redirect(_with_flash("/admin/import", err="Выберите файл Excel (.xlsx)."))
+    data = await upload.read()
+    if not data:
+        return _redirect(_with_flash("/admin/import", err="Файл пустой."))
+    if len(data) > 15 * 1024 * 1024:
+        return _redirect(_with_flash("/admin/import", err="Файл больше 15 МБ."))
+    if not (upload.filename or "").lower().endswith(".xlsx"):
+        return _redirect(_with_flash("/admin/import", err="Нужен файл формата .xlsx."))
+    try:
+        summary = excel_import.import_workbook(db, data, actor=session.get("u", "admin"))
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        logger.exception("Ошибка импорта Excel")
+        return _redirect(_with_flash("/admin/import", err=f"Импорт не выполнен: {exc}"))
+    message = (
+        f"Импорт выполнен: плательщиков {summary['owners']}, месяцев {summary['months']}, "
+        f"записей {summary['entries']}, открытых замечаний {summary['open_issues']}."
+    )
+    return _redirect(_with_flash("/admin/import", ok=message))
+
+
+# ---------------------------------------------------------------------------
 # Logs & export & files
 # ---------------------------------------------------------------------------
 
@@ -775,6 +1166,16 @@ def export_csv(
             "Комментарий администратора",
             "Последнее вложение (чек)",
             "Последнее вложение (показания)",
+            "Тариф, руб./кВт·ч",
+            "МОП, руб.",
+            "Расход, кВт·ч",
+            "Начислено, руб.",
+            "Баланс на начало, руб.",
+            "К оплате, руб.",
+            "Оплачено всего, руб.",
+            "Баланс на конец, руб.",
+            "Допуск, руб.",
+            "Причина проверки",
         ]
     )
     for payment in payments:
@@ -784,6 +1185,9 @@ def export_csv(
         latest = payments_service.latest_submission(payment)
         receipt = latest.receipt if latest else None
         meter = latest.meter if latest else None
+        from ..services.periods import period_mop, period_tariff
+
+        num = lambda v: f"{v:.2f}".replace(".", ",") if v is not None else ""  # noqa: E731
         writer.writerow(
             [
                 _csv_safe(period.code),
@@ -793,12 +1197,22 @@ def export_csv(
                 _csv_safe(owner.unit),
                 _csv_safe(owner.share),
                 _csv_safe(STATUS_LABELS.get(payment.status, payment.status)),
-                _csv_safe(f"{payment.amount:.2f}".replace(".", ",") if payment.amount is not None else ""),
+                _csv_safe(num(payment.amount)),
                 submitted_local.strftime("%d.%m.%Y %H:%M") if submitted_local else "",
                 confirmed_local.strftime("%d.%m.%Y %H:%M") if confirmed_local else "",
                 _csv_safe(payment.admin_comment),
                 _csv_safe(receipt.original_name if receipt else ""),
                 _csv_safe(meter.original_name if meter else ""),
+                _csv_safe(f"{period_tariff(db, period):.2f}".replace(".", ",")),
+                _csv_safe(num(period_mop(db, period))),
+                _csv_safe(str(payment.consumption) if payment.consumption is not None else ""),
+                _csv_safe(num(payment.charge)),
+                _csv_safe(num(payment.balance_in)),
+                _csv_safe(num(payment.due_total)),
+                _csv_safe(num(payment.paid_total)),
+                _csv_safe(num(payment.balance_out)),
+                _csv_safe(num(payment.tolerance)),
+                _csv_safe(payment.review_reason),
             ]
         )
     content = "\ufeff" + output.getvalue()

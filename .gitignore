@@ -16,6 +16,10 @@ backups/
 .env.*
 !.env.example
 
+# Local personal data (do not commit)
+Электроэнергия Тухачевского 80.xlsx
+реквизиты для оплаты/
+
 # Presentation build intermediates
 demo/video_parts/
 demo/audio/padded/

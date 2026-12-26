@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, time, timezone
+from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import select
@@ -33,6 +34,17 @@ DEFAULT_TEMPLATES = {
     "tpl_received": (
         "✅ Данные за {period_label} получены. Спасибо! Администратор проверит оплату."
     ),
+    "tpl_confirmed": (
+        "✅ Оплата за {period_label} подтверждена.\n{details}"
+    ),
+    "tpl_underpaid": (
+        "⚠️ По оплате за {period_label} обнаружена недоплата: {shortfall} ₽.\n"
+        "{details}\n\n"
+        "Проверьте показания и сумму чека. Можно доплатить или исправить данные."
+    ),
+    "tpl_review": (
+        "⏳ Данные за {period_label} приняты и переданы администратору на проверку.\n{details}"
+    ),
 }
 
 DEFAULT_SETTINGS: dict[str, str] = {
@@ -46,11 +58,33 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "general_to_all": "0",
     "reminder_show_progress": "1",
     "admin_contact": "",
+    # Тариф и МОП для новых периодов, а также порог резкого расхождения показаний.
+    "default_tariff": "15.95",
+    "default_mop": "400",
+    "jump_ratio": "3",
+    "jump_min_kwh": "100",
+    # Реквизиты получателя и постоянного плательщика (редактируются в разделе «Реквизиты»).
+    "req_recipient": 'Самарское отделение ПАО "Самараэнерго"',
+    "req_inn": "6315222985",
+    "req_kpp": "631645001",
+    "req_account": "40702810454110106335",
+    "req_bank": "ПОВОЛЖСКИЙ БАНК ПАО СБЕРБАНК",
+    "req_bic": "043601607",
+    "req_corr_account": "30101810200000000607",
+    "req_contract": "20-8920Э",
+    "req_payer_name": "Юренков Денис Викторович",
+    "req_payer_address": (
+        "Самарская обл., г. Самара, Железнодорожный район, ул. Тухачевского, д. 80, "
+        "нежил помещение (офисы)"
+    ),
+    "req_meter_number": "35410868",
     # Служебные значения (заполняются приложением)
     "bot_username": "",
     "max_bot_user_id": "",
     "webhook_registered_at": "",
     "last_backup_at": "",
+    "last_excel_import_at": "",
+    "last_excel_import_summary": "",
     "initial_seed_done": "0",
     **DEFAULT_TEMPLATES,
 }
@@ -67,6 +101,10 @@ EDITABLE_SETTING_KEYS = [
     "general_to_all",
     "reminder_show_progress",
     "admin_contact",
+    "default_tariff",
+    "default_mop",
+    "jump_ratio",
+    "jump_min_kwh",
     *DEFAULT_TEMPLATES.keys(),
 ]
 
@@ -75,7 +113,10 @@ TEMPLATE_HINTS = {
     "tpl_general_10": "Напоминание 10 числа. Доступно: {name}, {period_label}, {title}, {payment_for}, {due_date}.",
     "tpl_debt": "Напоминание о долге. Доступно: {name}, {periods} — список периодов, {period_label}, {due_date}.",
     "tpl_rejected": "Сообщение при отклонении. Доступно: {name}, {period_label}, {comment}.",
-    "tpl_received": "Сообщение после получения чека и показаний. Доступно: {name}, {period_label}.",
+    "tpl_received": "Сообщение после получения данных. Доступно: {name}, {period_label}.",
+    "tpl_confirmed": "Оплата подтверждена. Доступно: {name}, {period_label}, {details}, {charged}, {paid}, {consumption}, {reading}, {balance}.",
+    "tpl_underpaid": "Недоплата (отправляется один раз за период). Доступно: {name}, {period_label}, {shortfall}, {details}, {charged}, {paid}, {consumption}, {reading}, {balance}.",
+    "tpl_review": "Данные на проверке (подозрительное показание или исправление). Доступно: {name}, {period_label}, {details}.",
 }
 
 TIMEZONES = [
@@ -119,6 +160,20 @@ def get_bool_setting(db: Session, key: str, default: bool = False) -> bool:
 def get_int_setting(db: Session, key: str, default: int) -> int:
     try:
         return int(get_setting(db, key, str(default)).strip())
+    except (TypeError, ValueError):
+        return default
+
+
+def get_decimal_setting(db: Session, key: str, default: str) -> Decimal:
+    try:
+        return Decimal(get_setting(db, key, default).strip().replace(",", "."))
+    except (InvalidOperation, ValueError):
+        return Decimal(default)
+
+
+def get_float_setting(db: Session, key: str, default: float) -> float:
+    try:
+        return float(get_setting(db, key, str(default)).strip().replace(",", "."))
     except (TypeError, ValueError):
         return default
 

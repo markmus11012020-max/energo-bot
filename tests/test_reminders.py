@@ -138,6 +138,37 @@ def test_debt_reminders_every_three_days_and_stop(settings, fake_max):
         db.close()
 
 
+def test_underpaid_payment_gets_no_reminders(settings, fake_max):
+    from app.constants import STATUS_UNDERPAID
+
+    data = prepare_db(settings, owners=("Иванов", "Петров"), admin_user_id=None)
+    period_id = data["period_id"]
+    owners = data["owner_ids"]
+    _set_status(owners[0], period_id, STATUS_UNDERPAID, amount="1000.00")
+
+    # 5 и 10 января: недоплативший напоминаний не получает, второй — получает.
+    result = _tick(msk_dt(2027, 1, 5, 10, 0), settings, fake_max)
+    assert result["general"] == 1 and {m["user_id"] for m in fake_max.messages} == {1002}
+    fake_max.messages.clear()
+    result = _tick(msk_dt(2027, 1, 10, 10, 0), settings, fake_max)
+    assert result["general"] == 1 and {m["user_id"] for m in fake_max.messages} == {1002}
+    fake_max.messages.clear()
+    # 16, 19, 22 января: долг только у второго, по недоплате напоминаний нет.
+    for day in (16, 19, 22):
+        result = _tick(msk_dt(2027, 1, day, 10, 0), settings, fake_max)
+        assert result["debt"] == 1
+        assert {m["user_id"] for m in fake_max.messages[-1:]} == {1002}
+    _tick(msk_dt(2027, 1, 25, 10, 0), settings, fake_max)
+    db = new_session()
+    try:
+        sent_to_first = db.scalars(
+            select(NotificationLog).where(NotificationLog.owner_id == owners[0], NotificationLog.status == "sent")
+        ).all()
+        assert sent_to_first == []
+    finally:
+        db.close()
+
+
 def test_debt_reminder_combines_overdue_periods(settings, fake_max):
     data = prepare_db(
         settings,

@@ -57,6 +57,25 @@
           <label for="admin_contact">Контакт администратора для раздела «Помощь»</label>
           <input id="admin_contact" name="admin_contact" type="text" maxlength="300" value="{{ settings_map.admin_contact }}" placeholder="например, @nickname или телефон">
         </div>
+        <div class="field">
+          <label for="default_tariff">Тариф по умолчанию для новых периодов, ₽/кВт·ч</label>
+          <input id="default_tariff" name="default_tariff" type="text" inputmode="decimal" value="{{ settings_map.default_tariff }}" placeholder="15,95" required>
+          <span class="hint">Применяется к новым периодам. У текущего периода тариф меняется в его карточке на «Сводке» (заметное поле «Тариф и МОП»).</span>
+        </div>
+        <div class="field">
+          <label for="default_mop">МОП по умолчанию для новых периодов, ₽</label>
+          <input id="default_mop" name="default_mop" type="text" inputmode="decimal" value="{{ settings_map.default_mop }}" placeholder="400" required>
+          <span class="hint">Начисляется один раз за период, даже при нулевом расходе.</span>
+        </div>
+        <div class="field">
+          <label for="jump_ratio">Резкое расхождение: во сколько раз больше обычного</label>
+          <input id="jump_ratio" name="jump_ratio" type="text" inputmode="decimal" value="{{ settings_map.jump_ratio }}" required>
+          <span class="hint">Расход выше обычного в N раз (и больше минимального скачка) уходит на проверку администратору.</span>
+        </div>
+        <div class="field">
+          <label for="jump_min_kwh">Минимальный скачок расхода, кВт·ч</label>
+          <input id="jump_min_kwh" name="jump_min_kwh" type="text" inputmode="decimal" value="{{ settings_map.jump_min_kwh }}" required>
+        </div>
         <div class="field span-2">
           <div class="check-row">
             <input id="general_to_all" name="general_to_all" type="checkbox" value="1" {{ 'checked' if settings_map.general_to_all == '1' else '' }}>
@@ -71,11 +90,11 @@
 
       <div class="divider"></div>
       <h2>Шаблоны сообщений</h2>
-      {% for key, label in [('tpl_general_5', 'Напоминание 5 числа'), ('tpl_general_10', 'Напоминание 10 числа'), ('tpl_debt', 'Напоминание о долге'), ('tpl_rejected', 'Отклонение данных'), ('tpl_received', 'Данные получены')] %}
+      {% for key, label in [('tpl_general_5', 'Напоминание 5 числа'), ('tpl_general_10', 'Напоминание 10 числа'), ('tpl_debt', 'Напоминание о долге'), ('tpl_rejected', 'Отклонение данных'), ('tpl_received', 'Данные получены'), ('tpl_review', 'Данные на проверке'), ('tpl_confirmed', 'Оплата подтверждена'), ('tpl_underpaid', 'Недоплата (один раз за период)')] %}
       <div class="field">
         <label for="{{ key }}">{{ label }}</label>
-        <textarea id="{{ key }}" name="{{ key }}" maxlength="3500" required>{{ settings_map[key] }}</textarea>
-        <span class="template-hint">{{ template_hints[key] }}</span>
+        <textarea id="{{ key }}" name="{{ key }}" maxlength="3500" rows="3" required>{{ settings_map[key] }}</textarea>
+        <span class="template-hint">{{ template_hints.get(key, '') }}</span>
       </div>
       {% endfor %}
       <div><button class="btn btn-primary" type="submit">Сохранить настройки</button></div>

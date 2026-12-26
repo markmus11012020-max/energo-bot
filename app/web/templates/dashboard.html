@@ -28,6 +28,30 @@
   <div class="card"><div class="empty">Периоды оплаты ещё не созданы. Проверьте настройки первого периода.</div></div>
 {% else %}
 
+{% if period %}
+<section class="card tariff-card" id="tariff" style="margin-bottom: 16px; border: 2px solid var(--accent, #2f7d5a);">
+  <div class="card-head" style="margin-bottom: 10px;">
+    <h2>Тариф и МОП периода {{ period.title }}</h2>
+    <span class="badge badge-info">Пересчитывает начисления</span>
+  </div>
+  <form method="post" action="/admin/periods/{{ period.id }}/tariff" class="tariff-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div class="field">
+      <label for="period_tariff">Тариф, ₽/кВт·ч</label>
+      <input id="period_tariff" name="tariff" type="text" inputmode="decimal" value="{{ ('%.4f'|format(period.tariff)).rstrip('0').rstrip('.') if period.tariff is not none else '' }}" required>
+    </div>
+    <div class="field">
+      <label for="period_mop">МОП, ₽ за период</label>
+      <input id="period_mop" name="mop" type="text" inputmode="decimal" value="{{ '%.2f'|format(period.mop) if period.mop is not none else '' }}" required>
+    </div>
+    <div class="tariff-note">
+      <p class="small muted" style="margin: 0;">МОП начисляется один раз за каждый период, даже при нулевом расходе. Второй платёж (доплата) внутри периода МОП повторно не начисляет. Сумма к оплате = расход × тариф + МОП + долг / − переплата.</p>
+    </div>
+    <div><button class="btn btn-primary" type="submit">Сохранить и пересчитать</button></div>
+  </form>
+</section>
+{% endif %}
+
 {% if summary %}
 <div class="cards">
   <div class="stat ok">
@@ -43,7 +67,12 @@
   <div class="stat info">
     <div class="stat-label">На проверке</div>
     <div class="stat-value">{{ summary.on_review }}</div>
-    <div class="stat-note">данные получены, ждут проверки</div>
+    <div class="stat-note">показания или исправления</div>
+  </div>
+  <div class="stat warn">
+    <div class="stat-label">Недоплата</div>
+    <div class="stat-value">{{ summary.underpaid }}</div>
+    <div class="stat-note">оплачено: {{ summary.amount_underpaid|money }}</div>
   </div>
   <div class="stat bad">
     <div class="stat-label">Не сдали</div>
@@ -63,6 +92,13 @@
   {% if admins_unlinked %}
   <p><strong>Администратор не привязал MAX.</strong> Чтобы кнопка «Данные о платежах» показывала в боте всех собственников, откройте админскую ссылку из раздела «Собственники».</p>
   {% endif %}
+</div>
+{% endif %}
+
+{% if review_payments_count or open_issues_count %}
+<div class="note warn" style="margin-bottom: 16px; display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap;">
+  <span><strong>Требует внимания:</strong> платежей на проверке — {{ review_payments_count }}, открытых замечаний импорта — {{ open_issues_count }}.</span>
+  <a class="btn btn-sm btn-primary" href="/admin/review">Открыть очередь проверки</a>
 </div>
 {% endif %}
 
@@ -113,7 +149,7 @@
       </div>
     </div>
     <div class="divider"></div>
-    <p class="small muted">Расписание: общие напоминания 5 и 10 числа, после 15-го — персональные каждые 3 дня. Время и шаблоны меняются в <a href="/admin/settings">настройках</a>.</p>
+    <p class="small muted">Напоминания 5 и 10 числа; после 15-го — персональные каждые 3 дня, пока нет данных. При недоплате — одно сообщение, без повторных напоминаний. Настройки — в <a href="/admin/settings">настройках</a>.</p>
   </section>
 </div>
 
@@ -124,34 +160,56 @@
   </div>
   <div class="chips">
     <a class="chip {{ 'active' if not status_filter else '' }}" href="/admin?period_id={{ period.id }}">Все</a>
-    {% for st in ['pending', 'data_received', 'confirmed', 'rejected', 'exempt'] %}
+    {% for st in ['pending', 'data_received', 'confirmed', 'underpaid', 'rejected', 'exempt'] %}
     <a class="chip {{ 'active' if status_filter == st else '' }}" href="/admin?period_id={{ period.id }}&status={{ st }}">{{ status_label(st) }}</a>
     {% endfor %}
   </div>
-  {% if payments %}
+  {% if payment_rows %}
   <div class="table-wrap">
     <table>
       <thead>
         <tr>
           <th>Собственник</th>
           <th>Статус</th>
-          <th class="num">Сумма</th>
+          <th>Показание / расход</th>
+          <th class="num">Начислено</th>
+          <th class="num">Оплачено</th>
+          <th class="num">Баланс</th>
           <th>Сдано</th>
-          <th>Комментарий</th>
           <th></th>
         </tr>
       </thead>
       <tbody>
-        {% for payment in payments %}
-        <tr class="{{ 'row-warn' if payment.status == 'rejected' else '' }}">
+        {% for row in payment_rows %}
+        {% set payment = row.payment %}
+        <tr class="{{ 'row-warn' if payment.status in ('rejected', 'underpaid') else '' }}">
           <td>
             <div class="cell-main">{{ payment.owner.full_name }}</div>
             <div class="cell-sub">{{ payment.owner.unit or 'объект не указан' }}{% if payment.owner.share %} · доля {{ payment.owner.share }}{% endif %}</div>
           </td>
-          <td><span class="badge badge-{{ status_badge(payment.status) }}">{{ status_label(payment.status) }}</span></td>
-          <td class="num">{{ payment.amount|money if payment.amount is not none else '—' }}</td>
-          <td class="nowrap small">{{ payment.last_submission_at|localdt(tz_name) if payment.last_submission_at else '—' }}</td>
-          <td class="small muted" style="max-width: 240px;">{{ payment.admin_comment|truncate(90, true, '…') if payment.admin_comment else '—' }}</td>
+          <td>
+            <span class="badge badge-{{ status_badge(payment.status) }}">{{ status_label(payment.status) }}</span>
+            {% if payment.review_reason %}<div class="cell-sub" style="max-width: 190px;">{{ payment.review_reason|truncate(80, true, '…') }}</div>{% endif %}
+          </td>
+          <td class="small">
+            {% if row.reading is not none %}<div><strong>{{ row.reading }}</strong>{% if row.kwh is not none %} · {{ row.kwh }} кВт·ч{% endif %}</div>
+            {% elif row.kwh is not none %}<div>{{ row.kwh }} кВт·ч</div>
+            {% else %}<span class="muted">—</span>{% endif %}
+          </td>
+          <td class="num">
+            {{ payment.charge|money if payment.charge is not none and payment.status != 'exempt' else '—' }}
+            {% if payment.due_total is not none and payment.status != 'exempt' and payment.due_total != payment.charge %}<div class="cell-sub">к оплате {{ payment.due_total|money }}</div>{% endif %}
+            {% if payment.balance_in %}<div class="cell-sub">{{ 'переплата' if payment.balance_in > 0 else 'долг' }} {{ (payment.balance_in if payment.balance_in > 0 else -payment.balance_in)|money }}</div>{% endif %}
+          </td>
+          <td class="num">{{ payment.paid_total|money if payment.paid_total is not none else '—' }}</td>
+          <td class="num">
+            {% if payment.balance_out is not none %}
+              {% if payment.balance_out > 0 %}<span class="muted">переплата {{ payment.balance_out|money }}</span>
+              {% elif payment.balance_out < 0 %}<span style="color: var(--bad-fg);">долг {{ (-payment.balance_out)|money }}</span>
+              {% else %}0 ₽{% endif %}
+            {% else %}—{% endif %}
+          </td>
+          <td class="nowrap small">{{ row.submitted_local.strftime('%d.%m.%Y') if row.submitted_local else '—' }}</td>
           <td class="nowrap"><a class="btn btn-sm" href="/admin/payments/{{ payment.id }}">Открыть</a></td>
         </tr>
         {% endfor %}
@@ -180,7 +238,7 @@
           <td class="small">{{ row.owner.full_name if row.owner else '—' }}</td>
           <td>
             {% if row.log.status == 'sent' %}<span class="badge badge-ok">Отправлено</span>
-            {% else %}<span class="badge badge-bad">Ошибка</span>{% endif %}
+            {% else %}<span class="badge badge-bad" title="{{ row.log.error }}">Ошибка</span>{% endif %}
           </td>
         </tr>
         {% endfor %}

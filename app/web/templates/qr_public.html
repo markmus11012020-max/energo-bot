@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Реквизиты и QR для оплаты электроэнергии · {{ app_name }}</title>
+  <link rel="stylesheet" href="/admin/static/style.css">
+</head>
+<body>
+<main class="container main qr-public">
+  <div class="page-head">
+    <div>
+      <h1>Реквизиты для оплаты электроэнергии</h1>
+      <p class="subtitle">Постоянный QR-код по реквизитам — без суммы и периода. Сумму к оплате смотрите в боте «Энерго-бот».</p>
+    </div>
+  </div>
+  <div class="grid-2">
+    <section class="card qr-card">
+      <div class="card-head"><h2>Постоянный QR-код</h2></div>
+      <div class="qr-frame">
+        <img class="qr-image" src="{{ qr_png_url }}" alt="Постоянный QR-код для оплаты электроэнергии" width="320" height="320">
+      </div>
+      <p class="small muted" style="margin-top: 10px;">QR содержит только реквизиты получателя, плательщика и номер счётчика. Сумма в него не зашита — её нужно ввести в банке вручную.</p>
+      <div class="btn-row">
+        <a class="btn btn-sm" href="{{ qr_png_url }}" download="qr-energo.png">Скачать PNG</a>
+        <button class="btn btn-sm copy-btn" type="button" data-copy-target="qr-page-text">Скопировать реквизиты</button>
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Реквизиты</h2></div>
+      <dl class="kv">
+        <dt>Получатель</dt><dd>{{ req.recipient }}</dd>
+        <dt>ИНН</dt><dd>{{ req.inn }}</dd>
+        <dt>КПП</dt><dd>{{ req.kpp }}</dd>
+        <dt>Расчётный счёт</dt><dd><code>{{ req.account }}</code></dd>
+        <dt>Банк</dt><dd>{{ req.bank_name }}</dd>
+        <dt>БИК</dt><dd>{{ req.bic }}</dd>
+        <dt>Корр. счёт</dt><dd><code>{{ req.corr_account }}</code></dd>
+        <dt>Договор</dt><dd><strong>{{ req.contract }}</strong></dd>
+        <dt>Плательщик</dt><dd>{{ req.payer_name }}</dd>
+        <dt>Адрес</dt><dd>{{ req.payer_address }}</dd>
+        <dt>Номер счётчика</dt><dd>{{ req.meter_number }}</dd>
+      </dl>
+    </section>
+  </div>
+  <pre class="summary-box" id="qr-page-text" style="margin-top: 16px; white-space: pre-wrap;">{{ requisites_text }}</pre>
+  <p class="small muted" style="margin-top: 12px;">Сформировано «Энерго-бот». Если реквизиты изменились — откройте бота и нажмите «Реквизиты» ещё раз.</p>
+</main>
+<script src="/admin/static/app.js" defer></script>
+</body>
+</html>

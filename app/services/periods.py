@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import calendar
 from datetime import date
+from decimal import Decimal
 from typing import Iterable
 
 from sqlalchemy import func, select
@@ -11,6 +12,7 @@ from ..constants import PERIOD_STATUS_OPEN
 from ..models import Owner, Payment, Period
 from .settings_service import (
     ensure_default_settings,
+    get_decimal_setting,
     get_int_setting,
     get_setting,
     now_local,
@@ -124,11 +126,42 @@ def create_period(db: Session, year: int, month: int) -> Period:
         due_date=meta["due_date"],
         opens_at=meta["opens_at"],
         status=PERIOD_STATUS_OPEN,
+        tariff=get_decimal_setting(db, "default_tariff", "15.95"),
+        mop=get_decimal_setting(db, "default_mop", "400"),
     )
     db.add(period)
     db.flush()
     add_missing_payments_for_period(db, period)
     return period
+
+
+def period_tariff(db: Session, period: Period) -> Decimal:
+    if period.tariff is not None:
+        return Decimal(period.tariff)
+    return get_decimal_setting(db, "default_tariff", "15.95")
+
+
+def period_mop(db: Session, period: Period) -> Decimal:
+    if period.mop is not None:
+        return Decimal(period.mop)
+    return get_decimal_setting(db, "default_mop", "400")
+
+
+def backfill_period_tariffs(db: Session) -> int:
+    """Проставляет тариф и МОП уже созданным периодам, у которых они пустые."""
+    tariff = get_decimal_setting(db, "default_tariff", "15.95")
+    mop = get_decimal_setting(db, "default_mop", "400")
+    updated = 0
+    for period in db.scalars(select(Period)).all():
+        if period.tariff is None:
+            period.tariff = tariff
+            updated += 1
+        if period.mop is None:
+            period.mop = mop
+            updated += 1
+    if updated:
+        db.flush()
+    return updated
 
 
 def add_missing_payments_for_period(db: Session, period: Period) -> int:
@@ -176,6 +209,7 @@ def add_payments_for_owner(db: Session, owner: Owner, today: date | None = None)
 def ensure_periods(db: Session, today: date | None = None) -> list[Period]:
     """Гарантирует наличие периодов от первого периода до следующего месяца включительно."""
     ensure_default_settings(db)
+    backfill_period_tariffs(db)
     today = today or now_local(db).date()
     try:
         start = parse_month_key(get_setting(db, "first_period", "2027-01"))

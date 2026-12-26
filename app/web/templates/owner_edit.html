@@ -24,12 +24,21 @@
           <input id="full_name" name="full_name" type="text" maxlength="200" value="{{ owner.full_name }}" required>
         </div>
         <div class="field">
-          <label for="unit">Объект / квартира / участок</label>
+          <label for="phone">Телефон</label>
+          <input id="phone" name="phone" type="text" maxlength="60" value="{{ owner.phone }}">
+        </div>
+        <div class="field">
+          <label for="unit">Объект / помещения / счётчики</label>
           <input id="unit" name="unit" type="text" maxlength="120" value="{{ owner.unit }}">
         </div>
         <div class="field">
           <label for="share">Доля</label>
           <input id="share" name="share" type="text" maxlength="60" value="{{ owner.share }}">
+        </div>
+        <div class="field">
+          <label for="opening_balance">Баланс на 01.01.2027, ₽</label>
+          <input id="opening_balance" name="opening_balance" type="text" inputmode="decimal" value="{{ '%.2f'|format(owner.opening_balance) if owner.opening_balance is not none else '' }}" placeholder="минус — долг, плюс — переплата">
+          <span class="hint">Переносится в первое начисление 2027 года. Положительное значение — переплата, отрицательное — долг. Сохранение помечает баланс как заданный вручную (импорт его не перезапишет).</span>
         </div>
         <div class="field">
           <label>Роль</label>
@@ -43,7 +52,11 @@
           </div>
         </div>
         <div class="field span-2">
-          <label for="notes">Заметка</label>
+          <label for="opening_balance_note">Заметка к балансу</label>
+          <textarea id="opening_balance_note" name="opening_balance_note" maxlength="1000" rows="2">{{ owner.opening_balance_note }}</textarea>
+        </div>
+        <div class="field span-2">
+          <label for="notes">Заметка о собственнике</label>
           <textarea id="notes" name="notes" maxlength="1000">{{ owner.notes }}</textarea>
         </div>
       </div>
@@ -52,6 +65,42 @@
   </section>
 
   <div class="stack">
+    <section class="card" id="meters">
+      <div class="card-head"><h2>Счётчики и базовые показания</h2><span class="muted small">Для проверки показаний 2027 года</span></div>
+      {% if meters %}
+        {% for meter in meters %}
+        <form method="post" action="/admin/owners/{{ owner.id }}/meters/{{ meter.id }}" class="meter-form stack" style="padding: 10px 0; border-bottom: 1px solid var(--border, #e5e7eb);">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}">
+          <div class="form-grid">
+            <div class="field">
+              <label for="meter_name_{{ meter.id }}">Счётчик / помещение</label>
+              <input id="meter_name_{{ meter.id }}" name="name" type="text" maxlength="120" value="{{ meter.name }}" required>
+            </div>
+            <div class="field">
+              <label for="meter_base_{{ meter.id }}">Предыдущее показание</label>
+              <input id="meter_base_{{ meter.id }}" name="base_reading" type="text" inputmode="decimal" value="{{ '%.2f'|format(meter.base_reading) if meter.base_reading is not none else '' }}" placeholder="не задано">
+            </div>
+            <div class="field">
+              <label for="meter_cons_{{ meter.id }}">Обычный расход, кВт·ч</label>
+              <input id="meter_cons_{{ meter.id }}" name="base_consumption" type="text" inputmode="decimal" value="{{ '%.2f'|format(meter.base_consumption) if meter.base_consumption is not none else '' }}" placeholder="для проверки скачков">
+            </div>
+            <div class="field">
+              <label>Активен</label>
+              <div class="check-row">
+                <input id="meter_active_{{ meter.id }}" name="is_active" type="checkbox" value="1" {{ 'checked' if meter.is_active else '' }}>
+                <label for="meter_active_{{ meter.id }}">Учитывать в сдаче и расчётах</label>
+              </div>
+            </div>
+          </div>
+          <div class="cell-sub">{{ meter.base_note }}</div>
+          <div><button class="btn btn-sm" type="submit">Сохранить счётчик и пересчитать</button></div>
+        </form>
+        {% endfor %}
+      {% else %}
+        <p class="small muted">Счётчики ещё не заданы. Первый счётчик создастся автоматически при начале сдачи показаний или импорте Excel.</p>
+      {% endif %}
+    </section>
+
     <section class="card">
       <div class="card-head"><h2>Приглашение в бота</h2></div>
       {% if invite_url %}

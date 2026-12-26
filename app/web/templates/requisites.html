@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Реквизиты и QR{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Реквизиты и постоянный QR</h1>
+    <p class="subtitle">Эти данные уходят в кнопку «Реквизиты» в боте и в постоянный QR-код. Сумма в QR не зашивается.</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn btn-sm" href="/qr" target="_blank" rel="noopener">Открыть публичную страницу QR</a>
+    <a class="btn btn-sm" href="/qr.png?v={{ qr_version }}" target="_blank" rel="noopener">PNG</a>
+  </div>
+</div>
+
+<div class="grid-2">
+  <section class="card">
+    <div class="card-head"><h2>Данные для реквизитов</h2></div>
+    <form method="post" action="/admin/requisites" class="stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <div class="form-grid">
+        {% for key, setting_key, label in fields %}
+        <div class="field {{ 'span-2' if key in ('recipient', 'bank_name', 'payer_address', 'account', 'corr_account') else '' }}">
+          <label for="req_{{ key }}">{{ label }}</label>
+          <input id="req_{{ key }}" name="{{ key }}" type="text" value="{{ req[key] }}" required>
+        </div>
+        {% endfor %}
+      </div>
+      <div class="note">
+        <p><strong>Как формируется QR:</strong> стандарт СТ QR (ГОСТ Р 56042-2014), префикс <code>ST00012</code>. В поля <code>Name</code>, <code>PersonalAcc</code>, <code>BankName</code>, <code>BIC</code>, <code>CorrespAcc</code>, <code>PayeeINN</code>, <code>KPP</code>, <code>Purpose</code> подставляются реквизиты получателя и договор; ФИО — в <code>LastName/FirstName/MiddleName</code>, адрес — в <code>PayerAddress</code>. Номер счётчика входит в назначение платежа. Поля <code>Sum</code> нет.</p>
+      </div>
+      <div><button class="btn btn-primary" type="submit">Сохранить реквизиты</button></div>
+    </form>
+  </section>
+
+  <div class="stack">
+    <section class="card qr-card">
+      <div class="card-head"><h2>Предпросмотр QR</h2></div>
+      <div class="qr-frame"><img class="qr-image" src="/qr.png?v={{ qr_version }}" alt="Постоянный QR-код" width="280" height="280"></div>
+      <p class="small muted" style="margin-top: 8px;">После сохранения реквизитов картинка пересобирается автоматически. В боте изображение приходит вместе с полным текстом реквизитов.</p>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Текст для бота</h2></div>
+      <pre class="summary-box" id="req-text" style="white-space: pre-wrap;">{{ qr_text }}</pre>
+      <div class="btn-row">
+        <button class="btn btn-sm" type="button" data-copy-target="req-text">Скопировать текст</button>
+        <button class="btn btn-sm" type="button" data-copy-target="qr-payload">Скопировать payload QR</button>
+      </div>
+      <details style="margin-top: 12px;">
+        <summary class="small muted">Строка QR (для проверки)</summary>
+        <pre class="summary-box" id="qr-payload" style="white-space: pre-wrap; margin-top: 8px;">{{ payload }}</pre>
+      </details>
+    </section>
+  </div>
+</div>
+{% endblock %}

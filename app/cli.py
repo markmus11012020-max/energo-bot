@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import getpass
 import sys
+from pathlib import Path
 
 from sqlalchemy import select
 
@@ -12,6 +13,7 @@ from .models import AdminUser
 from .security import hash_password
 from .services.backups import backup_database, backup_files_archive, ensure_storage_dirs
 from .services.bootstrap import seed_initial_data
+from .services.excel_import import import_workbook
 from .services.max_bootstrap import bootstrap_max
 from .services.max_client import build_max_client
 from .services.periods import all_periods, period_label
@@ -96,6 +98,33 @@ def cmd_process_updates(settings: Settings) -> int:
             client.close()
 
 
+def cmd_import_excel(settings: Settings, file_path: str) -> int:
+    path = Path(file_path)
+    if not path.exists():
+        print("Файл не найден:", path)
+        return 1
+    _prepare(settings)
+    db = new_session()
+    try:
+        summary = import_workbook(db, path.read_bytes(), actor="cli")
+        print("Импорт Excel выполнен.")
+        print("Плательщиков:", summary["owners"])
+        print("Месяцев истории:", summary["months"])
+        print("Записей истории:", summary["entries"])
+        print("Групп с ошибками:", summary["errors"])
+        print("Открытых замечаний:", summary["open_issues"])
+        print("Балансы на 01.01.2027 (оплачено − начислено):")
+        for name, balance in summary["owner_balances"].items():
+            print(f"  {name}: {balance}")
+        return 0
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        print("Ошибка импорта:", exc)
+        return 1
+    finally:
+        db.close()
+
+
 def cmd_summary(settings: Settings) -> int:
     _prepare(settings)
     db = new_session()
@@ -119,6 +148,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("backup", help="Сделать резервную копию базы и архив фото")
     sub.add_parser("process-updates", help="Обработать накопленные события MAX")
     sub.add_parser("summary", help="Показать сводку по периодам")
+    p_import = sub.add_parser("import-excel", help="Импортировать историю 2024–2026 из Excel и пересчитать платежи")
+    p_import.add_argument("--file", required=True, help="Путь к файлу .xlsx")
     args = parser.parse_args(argv)
     settings = Settings.from_env()
     if args.command == "bootstrap-max":
@@ -131,6 +162,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_process_updates(settings)
     if args.command == "summary":
         return cmd_summary(settings)
+    if args.command == "import-excel":
+        return cmd_import_excel(settings, args.file)
     return 1
 
 

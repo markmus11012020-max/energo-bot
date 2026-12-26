@@ -19,29 +19,31 @@
 <div class="grid-2">
   <section class="card">
     <div class="card-head"><h2>Решение по оплате</h2></div>
+    <div class="summary-box" style="margin-bottom: 12px; white-space: pre-wrap;">{{ breakdown }}</div>
     <form method="post" action="/admin/payments/{{ payment.id }}/action" class="stack" id="payment-form">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
       <div class="form-grid">
         <div class="field">
-          <label for="amount">Сумма оплаты, ₽</label>
-          <input id="amount" name="amount" type="text" inputmode="decimal" value="{{ '%.2f'|format(payment.amount) if payment.amount is not none else '' }}" placeholder="например, 1250 или 1250,50">
-          <span class="hint">Необязательно. В напоминания сумма не подставляется.</span>
+          <label for="amount">Оплачено всего по чекам, ₽</label>
+          <input id="amount" name="amount" type="text" inputmode="decimal" value="{{ '%.2f'|format(payment.paid_total) if payment.paid_total is not none else '' }}" placeholder="например, 1596,25">
+          <span class="hint">При подтверждении/сохранении обновит сумму текущей версии. Пусто — не менять.</span>
         </div>
         <div class="field">
           <label>Текущий статус</label>
           <div><span class="badge badge-{{ status_badge(payment.status) }}">{{ status_label(payment.status) }}</span></div>
           <span class="hint">
-            {% if payment.status == 'pending' %}Данные ещё не сданы.
-            {% elif payment.status == 'data_received' %}Чек и показания получены, ждут проверки.
+            {% if payment.status == 'pending' %}Показания и сумма ещё не сданы.{% if payment.charge is not none %} Начислен МОП {{ period.mop|money }}.{% endif %}
+            {% elif payment.status == 'data_received' %}На проверке: {{ payment.review_reason or 'нужна проверка администратором' }}.
             {% elif payment.status == 'confirmed' %}Оплата подтверждена, напоминания не отправляются.
+            {% elif payment.status == 'underpaid' %}Недоплата сверх допуска; сообщение отправлено один раз, напоминаний больше нет.
             {% elif payment.status == 'rejected' %}Отклонено, собственник может сдать данные заново.
             {% elif payment.status == 'exempt' %}Освобождён от оплаты за этот период.{% endif %}
           </span>
         </div>
         <div class="field span-2">
           <label for="comment">Комментарий администратора</label>
-          <textarea id="comment" name="comment" maxlength="2000" placeholder="Например: не видно сумму чека; оплата за другой месяц; подтверждено по выписке">{{ payment.admin_comment }}</textarea>
-          <span class="hint">При отклонении комментарий обязателен — он уйдёт собственнику в личное сообщение. При подтверждении и сохранении комментарий остаётся внутренним и виден собственнику в его платежах.</span>
+          <textarea id="comment" name="comment" maxlength="2000" placeholder="Например: показание проверено по фото; подтверждено по выписке">{{ payment.admin_comment }}</textarea>
+          <span class="hint">При отклонении комментарий обязателен — он уйдёт собственнику. При подтверждении комментарий остаётся внутренним.</span>
         </div>
       </div>
       <div class="btn-row">
@@ -54,19 +56,72 @@
     </form>
     <div class="divider"></div>
     <p class="small muted">
-      «Данные получены» ставит бот после чека и фото показаний; напоминания прекращаются уже на этом статусе.
-      «Подтвердить» — оплата проверена. «Отклонить» — бот сразу напишет собственнику причину и разрешит сдать заново.
-      «Освободить» — не платит за этот период, напоминания не идут. «Сбросить» — вернуть в «Не сдал».
+      «Подтвердить» — ручное подтверждение (в том числе при проверке показаний): фиксирует статус «Подтверждено» и останавливает напоминания.
+      «Отклонить» — бот напишет причину и разрешит сдать заново. «Освободить» — не платит за период, начисления обнуляются.
+      «Сбросить» — вернуть в «Не сдал», все версии сдачи снимаются с учёта.
     </p>
   </section>
 
   <div class="stack">
     <section class="card">
+      <div class="card-head"><h2>Расчёт за период</h2></div>
+      <dl class="kv">
+        <dt>Тариф</dt><dd>{{ period.tariff if period.tariff is not none else '—' }} ₽/кВт·ч</dd>
+        <dt>МОП за период</dt><dd>{{ period.mop|money if period.mop is not none else '—' }} <span class="small muted">(начисляется один раз)</span></dd>
+        <dt>Баланс на начало</dt><dd>{% if payment.balance_in is not none %}{% if payment.balance_in > 0 %}переплата {{ payment.balance_in|money }}{% elif payment.balance_in < 0 %}долг {{ (-payment.balance_in)|money }}{% else %}0 ₽{% endif %}{% else %}—{% endif %}</dd>
+        <dt>Расход</dt><dd>{{ payment.consumption if payment.consumption is not none else '—' }} кВт·ч</dd>
+        <dt>Начислено</dt><dd>{{ payment.charge|money if payment.charge is not none else '—' }}</dd>
+        <dt>К оплате</dt><dd><strong>{{ payment.due_total|money if payment.due_total is not none else '—' }}</strong></dd>
+        <dt>Допуск сверки</dt><dd>{{ payment.tolerance|money if payment.tolerance is not none else '—' }} <span class="small muted">max(15 ₽, 1%)</span></dd>
+        <dt>Оплачено по чекам</dt><dd>{{ payment.paid_total|money if payment.paid_total is not none else '—' }}</dd>
+        <dt>Баланс на конец</dt><dd>{% if payment.balance_out is not none %}{% if payment.balance_out > 0 %}переплата {{ payment.balance_out|money }}{% elif payment.balance_out < 0 %}долг {{ (-payment.balance_out)|money }}{% else %}0 ₽{% endif %}{% else %}—{% endif %}</dd>
+        <dt>Последнее оплаченное</dt>
+        <dd>
+          {% if last_paid and (last_paid.reading is not none or last_paid.kwh is not none) %}
+            {% if last_paid.period %}за {{ period_label(last_paid.period) }}: {% else %}из Excel (база): {% endif %}
+            {% if last_paid.kwh is not none %}{{ last_paid.kwh }} кВт·ч{% endif %}{% if last_paid.reading is not none %}, показание {{ last_paid.reading }}{% endif %}
+          {% else %}—{% endif %}
+        </dd>
+        {% if payment.confirmed_at %}<dt>Подтверждено</dt><dd>{{ payment.confirmed_at|localdt(tz_name) }}</dd>{% endif %}
+      </dl>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>Показания текущей версии</h2></div>
+      {% if reading_rows %}
+      <form method="post" action="/admin/payments/{{ payment.id }}/readings" class="stack">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        {% for row in reading_rows %}
+        {% set r = row.reading %}
+        <div class="reading-row">
+          <div class="field">
+            <label for="current_{{ row.meter.id }}">Счётчик «{{ row.meter.name }}»: текущее показание</label>
+            <input id="current_{{ row.meter.id }}" name="current_{{ row.meter.id }}" type="text" inputmode="decimal" value="{{ '%.2f'|format(r.current_reading) if r.current_reading is not none else '' }}">
+            <span class="hint">
+              Предыдущее: {{ r.previous_reading if r.previous_reading is not none else '—' }} · расход: {{ r.consumption if r.consumption is not none else '—' }} кВт·ч
+              {% if r.check_note %}· <span style="color: var(--warn-fg, #8a5a00);">{{ r.check_note }}</span>{% endif %}
+            </span>
+          </div>
+        </div>
+        {% endfor %}
+        <div>
+          <button class="btn btn-sm" type="submit">Сохранить показания и пересчитать</button>
+          <span class="small muted">После пересчёта проверьте статус и при необходимости нажмите «Подтвердить» или «Отклонить».</span>
+        </div>
+      </form>
+      {% elif current_sub %}
+        <p class="small muted">В текущей версии нет показаний (доплата по чеку или данные без readings).</p>
+      {% else %}
+        <p class="small muted">Активной сдачи пока нет. Когда собственник пришлёт показания, они появятся здесь.</p>
+      {% endif %}
+    </section>
+
+    <section class="card">
       <div class="card-head"><h2>Собственник</h2></div>
       <dl class="kv">
         <dt>Объект</dt><dd>{{ owner.unit or '—' }}</dd>
-        <dt>Доля</dt><dd>{{ owner.share or '—' }}</dd>
-        <dt>Сумма</dt><dd>{{ payment.amount|money if payment.amount is not none else '—' }}</dd>
+        <dt>Телефон</dt><dd>{{ owner.phone or '—' }}</dd>
+        <dt>Баланс на 01.01.2027</dt><dd>{{ owner.opening_balance|money }} {% if owner.opening_balance_manual %}<span class="badge badge-info">вручную</span>{% endif %}<div class="cell-sub">{{ owner.opening_balance_note }}</div></dd>
         <dt>MAX</dt>
         <dd>
           {% if owner.max_user_id %}
@@ -89,56 +144,60 @@
         {% if owner.notes %}<dt>Заметка</dt><dd>{{ owner.notes }}</dd>{% endif %}
       </dl>
     </section>
-
-    <section class="card">
-      <div class="card-head"><h2>Уведомления собственнику</h2></div>
-      {% if logs %}
-      <div class="table-wrap" style="margin: 0; padding: 0;">
-        <table>
-          <thead><tr><th>Время</th><th>Тип</th><th>Статус</th></tr></thead>
-          <tbody>
-            {% for log in logs %}
-            <tr>
-              <td class="small nowrap">{{ log.created_at|localdt(tz_name) }}</td>
-              <td class="small">{{ kind_label(log.kind) }}</td>
-              <td>
-                {% if log.status == 'sent' %}<span class="badge badge-ok">Отправлено</span>
-                {% else %}<span class="badge badge-bad" title="{{ log.error }}">Ошибка</span>{% endif %}
-              </td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-      {% else %}
-      <p class="muted small">Уведомлений этому собственнику ещё не отправлялось.</p>
-      {% endif %}
-    </section>
   </div>
 </div>
 
 <section class="card" style="margin-top: 16px;">
   <div class="card-head">
-    <h2>Попытки сдачи</h2>
-    <span class="muted small">Показания и чеки доступны только в панели администратора</span>
+    <h2>Попытки сдачи (версии)</h2>
+    <span class="muted small">Старые версии сохраняются; текущая отмечена зелёным</span>
   </div>
   {% if submissions %}
     {% for sub in submissions %}
-    <div class="attempt">
+    <div class="attempt" {% if sub.is_current %}style="border-left: 4px solid var(--ok, #2f7d5a); padding-left: 12px;"{% endif %}>
       <div class="attempt-head">
         <div>
-          <strong>Попытка №{{ sub.attempt_no }}</strong>
+          <strong>Версия №{{ sub.attempt_no }}</strong>
           <span class="badge badge-{{ sub_badge(sub.status) }}" style="margin-left: 6px;">{{ sub_label(sub.status) }}</span>
+          <span class="badge badge-muted" style="margin-left: 4px;">{{ 'Доплата по чеку' if sub.kind == 'additional_payment' else 'Чек и показания' }}</span>
+          {% if sub.is_correction %}<span class="badge badge-warn" style="margin-left: 4px;">Исправление</span>{% endif %}
+          {% if sub.is_current %}<span class="badge badge-ok" style="margin-left: 4px;">Текущая</span>{% endif %}
           <div class="cell-sub">
             Чек: {{ sub.receipt_received_at|localdt(tz_name) if sub.receipt_received_at else '—' }} ·
-            Показания: {{ sub.meter_received_at|localdt(tz_name) if sub.meter_received_at else '—' }} ·
+            Показания (фото): {{ sub.meter_received_at|localdt(tz_name) if sub.meter_received_at else '—' }} ·
             Сдано: {{ sub.submitted_at|localdt(tz_name) if sub.submitted_at else '—' }}
           </div>
         </div>
         {% if sub.reviewed_at %}<span class="small muted">Проверено: {{ sub.reviewed_at|localdt(tz_name) }}</span>{% endif %}
       </div>
+      {% if sub.auto_result or sub.auto_reason %}
+      <div class="attempt-comment small">
+        Автопроверка: <strong>{{ sub.auto_result or '—' }}</strong>{% if sub.auto_reason %} · {{ sub.auto_reason }}{% endif %}
+      </div>
+      {% endif %}
+      {% if sub.readings %}
+      <div class="small" style="margin: 8px 0;">
+        {% for r in sub.readings|sort(attribute='id') %}
+        <div>
+          Счётчик «{{ r.meter.name if r.meter else r.meter_id }}»:
+          {{ r.previous_reading if r.previous_reading is not none else '—' }} → {{ r.current_reading if r.current_reading is not none else '—' }},
+          расход {{ r.consumption if r.consumption is not none else '—' }} кВт·ч
+          {% if r.check_note %}<span class="muted">({{ r.check_note }})</span>{% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+      {% if sub.amount_declared is not none or sub.charge_snapshot is not none %}
+      <div class="cell-sub" style="margin: 6px 0;">
+        Сумма чека: {{ sub.amount_declared|money if sub.amount_declared is not none else '—' }} ·
+        начислено {{ sub.charge_snapshot|money if sub.charge_snapshot is not none else '—' }} ·
+        к оплате {{ sub.due_snapshot|money if sub.due_snapshot is not none else '—' }} ·
+        оплачено всего {{ sub.paid_total_snapshot|money if sub.paid_total_snapshot is not none else '—' }} ·
+        баланс после {{ sub.balance_out_snapshot|money if sub.balance_out_snapshot is not none else '—' }}
+      </div>
+      {% endif %}
       <div class="file-grid">
-        {% for file, kind_title in [(sub.receipt, 'Чек'), (sub.meter, 'Показания счётчика')] %}
+        {% for file, kind_title in [(sub.receipt, 'Чек'), (sub.meter, 'Фото показаний')] %}
         <div class="file-card">
           <div class="file-label">{{ kind_title }}</div>
           {% if file %}
@@ -162,7 +221,33 @@
     </div>
     {% endfor %}
   {% else %}
-    <div class="empty">Попыток сдачи ещё не было. Если собственник пришлёт чек и показания боту, они появятся здесь.</div>
+    <div class="empty">Версий сдачи ещё не было. Когда собственник пришлёт чек, показания и сумму, они появятся здесь.</div>
+  {% endif %}
+</section>
+
+<section class="card" style="margin-top: 16px;">
+  <div class="card-head"><h2>Уведомления собственнику</h2></div>
+  {% if logs %}
+  <div class="table-wrap" style="margin: 0; padding: 0;">
+    <table>
+      <thead><tr><th>Время</th><th>Тип</th><th>Статус</th><th>Текст</th></tr></thead>
+      <tbody>
+        {% for log in logs %}
+        <tr>
+          <td class="small nowrap">{{ log.created_at|localdt(tz_name) }}</td>
+          <td class="small">{{ kind_label(log.kind) }}</td>
+          <td>
+            {% if log.status == 'sent' %}<span class="badge badge-ok">Отправлено</span>
+            {% else %}<span class="badge badge-bad" title="{{ log.error }}">Ошибка</span>{% endif %}
+          </td>
+          <td class="small" style="max-width: 520px;"><details><summary>{{ log.text|truncate(120, true, '…') }}</summary><pre class="summary-box" style="white-space: pre-wrap; margin-top: 6px;">{{ log.text }}</pre></details></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted small">Уведомлений этому собственнику ещё не отправлялось.</p>
   {% endif %}
 </section>
 {% endblock %}

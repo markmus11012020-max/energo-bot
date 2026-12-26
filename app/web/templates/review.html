@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}Проверка{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Очередь проверки</h1>
+    <p class="subtitle">Платежи с подозрительными показаниями, исправления данных и ошибки импорта Excel</p>
+  </div>
+</div>
+
+<section class="card">
+  <div class="card-head">
+    <h2>Платежи на проверке</h2>
+    <span class="muted small">Всего: {{ review_payments|length }}</span>
+  </div>
+  {% if review_payments %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Период</th><th>Собственник</th><th>Причина</th><th class="num">К оплате</th><th class="num">Оплачено</th><th></th></tr></thead>
+      <tbody>
+        {% for row in review_payments %}
+        {% set p = row.payment %}
+        <tr>
+          <td>{{ period_label(row.period) if row.period else '—' }}</td>
+          <td><div class="cell-main">{{ row.owner.full_name if row.owner else '—' }}</div><div class="cell-sub">{{ row.owner.unit if row.owner else '' }}</div></td>
+          <td class="small">{{ p.review_reason or 'Требуется проверка администратором' }}</td>
+          <td class="num">{{ p.due_total|money }}</td>
+          <td class="num">{{ p.paid_total|money }}</td>
+          <td class="nowrap"><a class="btn btn-sm btn-primary" href="/admin/payments/{{ p.id }}">Проверить</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">Платежей на проверке сейчас нет.</div>
+  {% endif %}
+</section>
+
+<section class="card" style="margin-top: 16px;">
+  <div class="card-head">
+    <h2>Замечания импорта Excel</h2>
+    <span class="muted small">Открытых: {{ issues|length }}</span>
+  </div>
+  {% if issues %}
+  <p class="small muted">Ошибки <code>?</code> и <code>#VALUE!</code> не попали в расчёт баланса. Проверьте баланс/базовое показание в карточке собственника, затем закройте замечание. История по месяцам — в разделе <a href="/admin/history">«История»</a>.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Тип</th><th>Месяц</th><th>Собственник</th><th>Описание</th><th>Закрытие</th></tr></thead>
+      <tbody>
+        {% for issue in issues %}
+        {% set owner = owners.get(issue.owner_id) %}
+        <tr>
+          <td>
+            <span class="badge badge-{{ 'warn' if issue.issue_type == 'cell_error' else 'info' }}">{{ 'Ошибка в ячейках' if issue.issue_type == 'cell_error' else ('Нет базового показания' if issue.issue_type == 'base_reading' else 'Проверить баланс') }}</span>
+          </td>
+          <td class="nowrap small">{{ issue.period_code or '—' }}</td>
+          <td>
+            <div class="cell-main">{{ owner.full_name if owner else issue.owner_label }}</div>
+            {% if owner and owner.id %}<a class="small" href="/admin/owners/{{ owner.id }}">Карточка →</a>{% endif %}
+            {% if issue.source_row %}<div class="cell-sub">строка {{ issue.source_row }}{% if issue.premise %} · {{ issue.premise }}{% endif %}</div>{% endif %}
+          </td>
+          <td class="small" style="max-width: 520px;">{{ issue.message }}</td>
+          <td style="min-width: 230px;">
+            <form method="post" action="/admin/review/issues/{{ issue.id }}" class="stack" style="gap: 6px;">
+              <input type="hidden" name="csrf_token" value="{{ csrf }}">
+              <input type="text" name="resolution" placeholder="Комментарий (необязательно)" maxlength="500">
+              <div class="btn-row">
+                <button class="btn btn-sm btn-primary" type="submit" name="action" value="resolve">Закрыть</button>
+                <button class="btn btn-sm" type="submit" name="action" value="ignore">Игнорировать</button>
+              </div>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">Открытых замечаний импорта нет.</div>
+  {% endif %}
+</section>
+{% endblock %}

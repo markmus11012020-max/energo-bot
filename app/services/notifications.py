@@ -35,6 +35,7 @@ def send_dm(
     period: Period | None = None,
     dedup_key: str | None = None,
     created_at: datetime | None = None,
+    image_url: str | None = None,
 ) -> NotificationLog:
     """Отправляет ЛС MAX и пишет запись в журнал. Не бросает исключения наружу, кроме ошибок БД."""
     if dedup_key:
@@ -64,7 +65,10 @@ def send_dm(
         db.flush()
         return log
     try:
-        response = max_client.send_message(owner.max_user_id, text, buttons=buttons)
+        if image_url:
+            response = max_client.send_message(owner.max_user_id, text, buttons=buttons, image_url=image_url)
+        else:
+            response = max_client.send_message(owner.max_user_id, text, buttons=buttons)
     except MaxApiError as exc:
         log.error = str(exc)
         if exc.status_code == 403:

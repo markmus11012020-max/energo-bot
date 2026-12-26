@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Импорт Excel{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Импорт истории из Excel</h1>
+    <p class="subtitle">Загрузка файла «Электроэнергия Тухачевского 80.xlsx» с листами 2024–2026</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn btn-sm" href="/admin/history">Открыть историю</a>
+    <a class="btn btn-sm" href="/admin/review">Очередь проверки{% if open_issues %} ({{ open_issues }}){% endif %}</a>
+  </div>
+</div>
+
+<div class="grid-2">
+  <section class="card">
+    <div class="card-head"><h2>Загрузить файл</h2></div>
+    <form method="post" action="/admin/import" enctype="multipart/form-data" class="stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <div class="field">
+        <label for="import-file">Файл Excel (.xlsx)</label>
+        <input id="import-file" name="file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required>
+        <span class="hint">Файл содержит персональные данные — хранится только на сервере и не попадает в git.</span>
+      </div>
+      <div class="note warn">
+        <p><strong>Повторный импорт заменяет историю и пересчитывает всё заново.</strong> Ручные правки балансов (если вы их сохраняли в карточках) сохраняются; базовые показания и балансы по остальным собственникам обновятся из файла. После импорта проверьте очередь замечаний.</p>
+      </div>
+      <div><button class="btn btn-primary" type="submit">Импортировать</button></div>
+    </form>
+  </section>
+
+  <div class="stack">
+    <section class="card">
+      <div class="card-head"><h2>Последний импорт</h2></div>
+      <dl class="kv">
+        <dt>Когда</dt><dd>{{ last_import_at|iso_local(tz_name) if last_import_at else 'ещё не выполнялся' }}</dd>
+        <dt>Итог</dt><dd>{{ last_import_summary if last_import_summary else '—' }}</dd>
+        <dt>Месяцев истории</dt><dd>{{ history_months }}</dd>
+        <dt>Записей истории</dt><dd>{{ history_entries }}</dd>
+        <dt>Открытых замечаний</dt><dd>{{ open_issues }}</dd>
+      </dl>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Что делает импорт</h2></div>
+      <ul class="small" style="padding-left: 18px; line-height: 1.65;">
+        <li>Создаёт/обновляет 15 карточек плательщиков из последнего блока листа 2026 (декабрь 2026) и их счётчики.</li>
+        <li>Объединяет служебную карточку «Администратор» с карточкой 14 — «Юренков Денис Викторович».</li>
+        <li>Сохраняет все месяцы 2024–2026 для просмотра в разделе «История».</li>
+        <li>Считает базовые показания и обычный расход по последним валидным данным.</li>
+        <li>Переносит долги/переплаты на 01.01.2027: <strong>оплачено − начислено</strong> по всем валидным месяцам (плюс — переплата, минус — долг).</li>
+        <li>Ошибки <code>?</code>, <code>#VALUE!</code>, отсутствие базового показания и предварительные балансы отправляет в <a href="/admin/review">очередь проверки</a>.</li>
+        <li>Пересчитывает все платежи; тариф января 2027 — 15,95 ₽/кВт·ч, МОП 400 ₽ (если у периода ещё не заданы).</li>
+      </ul>
+      <p class="small muted">Эквивалент из командной строки на сервере: <code>python -m app.cli import-excel --file /app/data/import.xlsx</code></p>
+    </section>
+  </div>
+</div>
+{% endblock %}
