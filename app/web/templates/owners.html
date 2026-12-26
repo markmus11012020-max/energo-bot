@@ -66,6 +66,7 @@
         <tr>
           <th>Собственник</th>
           <th>Объект / доля</th>
+          <th>Последние сданные показания <span class="muted" style="font-weight:500;">(справочно)</span></th>
           <th>Привязка MAX</th>
           <th>Ссылка-приглашение</th>
           <th></th>
@@ -88,6 +89,10 @@
             {% if owner.share %}<div class="cell-sub">доля {{ owner.share }}</div>{% endif %}
             <div class="cell-sub">Справочно на 01.01.2027: {{ owner.opening_balance|money }}</div>
           </td>
+          <td class="small">
+            <div>{{ row.latest.brief }}</div>
+            {% if row.latest.period %}<div class="cell-sub">{{ period_label(row.latest.period) }}{% if row.latest.submitted_at %} · {{ row.latest.submitted_at.strftime('%d.%m.%Y') }}{% endif %}</div>{% endif %}
+          </td>
           <td>
             {% if owner.max_user_id %}
               <span class="badge badge-ok">Привязан</span>
@@ -108,7 +113,12 @@
             <span class="small muted">Ссылка появится после настройки бота</span>
             {% endif %}
           </td>
-          <td class="nowrap"><a class="btn btn-sm" href="/admin/owners/{{ owner.id }}">Изменить</a></td>
+          <td class="nowrap">
+            <div class="btn-row">
+              <a class="btn btn-sm" href="/admin/owners/{{ owner.id }}/readings">Показания</a>
+              <a class="btn btn-sm" href="/admin/owners/{{ owner.id }}">Изменить</a>
+            </div>
+          </td>
         </tr>
         {% endfor %}
       </tbody>

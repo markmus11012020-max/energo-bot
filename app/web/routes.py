@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import desc, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from ..config import Settings
 from ..constants import (
@@ -22,7 +22,10 @@ from ..constants import (
     PERIOD_STATUS_LABELS,
     STATUS_BADGES,
     STATUS_LABELS,
+    SUB_CANCELLED,
+    SUB_DRAFT,
     SUB_LABELS,
+    SUB_KIND_SUBMISSION,
     utcnow,
 )
 from ..db import get_db, new_session
@@ -33,11 +36,13 @@ from ..models import (
     HistoryMonth,
     ImportIssue,
     Meter,
+    MeterReading,
     NotificationLog,
     Owner,
     Payment,
     Period,
     StoredFile,
+    Submission,
 )
 from ..security import make_session_cookie, read_session_cookie, verify_password
 from ..services import admin_actions, billing, excel_import, requisites as requisites_service
@@ -380,12 +385,17 @@ def dashboard(
         reading_sum, kwh = billing.readings_summary(sub)
         if kwh is None:
             kwh = p.consumption
+        try:
+            latest_info = billing.latest_submitted_info(db, p.owner)
+        except Exception:  # noqa: BLE001
+            latest_info = {"brief": "—", "source": "none", "has_data": False}
         payment_rows.append(
             {
                 "payment": p,
                 "reading": reading_sum,
                 "kwh": kwh,
                 "submitted_local": to_local_naive(db, p.last_submission_at),
+                "latest": latest_info,
             }
         )
 
@@ -572,7 +582,13 @@ def owners_page(
     owners = list(db.scalars(select(Owner).order_by(Owner.is_payer.desc(), Owner.id)).all())
     rows = []
     for owner in owners:
-        rows.append({"owner": owner, "invite_url": invite_url(db, owner)})
+        rows.append(
+            {
+                "owner": owner,
+                "invite_url": invite_url(db, owner),
+                "latest": billing.latest_submitted_info(db, owner),
+            }
+        )
     settings_map = get_all_settings(db)
     return _render(
         request,
@@ -639,11 +655,76 @@ def owner_edit_page(
             "active_nav": "owners",
             "owner": owner,
             "meters": meters,
+            "latest": billing.latest_submitted_info(db, owner),
             "invite_url": invite_url(db, owner),
             "bot_username": get_setting(db, "bot_username", ""),
             "token_configured": bool(request.app.state.settings.max_bot_token),
             "has_history": admin_actions.owner_has_history(db, owner.id),
             "payments_count": payments_count,
+            "ok": ok,
+            "err": err,
+        },
+        session=session,
+    )
+
+
+@router.get("/admin/owners/{owner_id}/readings")
+def owner_readings_page(
+    owner_id: int,
+    request: Request,
+    ok: str | None = None,
+    err: str | None = None,
+    session: dict = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    owner = db.get(Owner, owner_id)
+    if owner is None:
+        raise HTTPException(status_code=404, detail="Собственник не найден")
+    latest = billing.latest_submitted_info(db, owner)
+    submissions = list(
+        db.scalars(
+            select(Submission)
+            .join(Submission.payment)
+            .join(Payment.period)
+            .where(
+                Payment.owner_id == owner.id,
+                Submission.kind == SUB_KIND_SUBMISSION,
+                Submission.status.notin_([SUB_DRAFT, SUB_CANCELLED]),
+            )
+            .options(
+                joinedload(Submission.payment).joinedload(Payment.period),
+                selectinload(Submission.readings).selectinload(MeterReading.meter),
+                selectinload(Submission.files),
+            )
+            .order_by(Period.code.desc(), Submission.attempt_no.desc(), Submission.id.desc())
+        )
+        .unique()
+        .all()
+    )
+    rows = []
+    for sub in submissions:
+        readings = sorted(
+            sub.readings,
+            key=lambda r: (r.meter.sort_order if r.meter else 0, r.id or 0),
+        )
+        rows.append(
+            {
+                "submission": sub,
+                "payment": sub.payment,
+                "period": sub.payment.period if sub.payment else None,
+                "readings": readings,
+                "submitted_local": to_local_naive(db, sub.submitted_at),
+            }
+        )
+    return _render(
+        request,
+        db,
+        "owner_readings.html",
+        {
+            "active_nav": "owners",
+            "owner": owner,
+            "latest": latest,
+            "rows": rows,
             "ok": ok,
             "err": err,
         },

@@ -580,6 +580,42 @@ def test_low_reading_and_jump_go_to_review(settings, fake_max):
     assert payment3.status == STATUS_CONFIRMED
 
 
+def test_admin_last_readings_list_and_owner_detail(settings, fake_max):
+    data = prepare_db(settings, owners=("Иванов", "Петров"))
+    owner1, owner2 = data["owner_ids"]
+    run_update(bot_started(1001), settings, fake_max)
+    submit_full(1001, settings, fake_max, reading="1100", amount="1995")
+
+    run_update(bot_started(9001), settings, fake_max)
+    menu_buttons = str(fake_max.messages[-1]["buttons"])
+    assert "adm:readings_list" in menu_buttons
+
+    run_update(callback(9001, "adm:readings_list", "cb-readings-list"), settings, fake_max)
+    last = fake_max.messages[-1]
+    assert "Последние сданные показания (справочно)" in last["text"]
+    assert "Иванов: 1100.00 (расход 100.00 кВт·ч" in last["text"]
+    assert "Петров: база Excel: основной: 1000.00" in last["text"]
+    payloads = [b["payload"] for row in last["buttons"] for b in row if b.get("type") == "callback"]
+    assert f"adm:readings:{owner1}" in payloads and f"adm:readings:{owner2}" in payloads
+
+    run_update(callback(9001, f"adm:readings:{owner1}", "cb-readings-owner"), settings, fake_max)
+    detail = fake_max.messages[-1]
+    assert "Последние сданные показания · Иванов" in detail["text"]
+    assert "основной: 1000.00 → 1100.00 · расход 100.00 кВт·ч" in detail["text"]
+    assert "Оплата: Подтверждено" in detail["text"]
+    assert "начислено 1 995 ₽" in detail["text"]
+    assert f"/admin/owners/{owner1}/readings" in str(detail["buttons"])
+
+    run_update(callback(9001, f"adm:readings:{owner2}", "cb-readings-owner2"), settings, fake_max)
+    detail2 = fake_max.messages[-1]
+    assert "Сдач в боте ещё не было" in detail2["text"]
+    assert "основной: 1000.00" in detail2["text"]
+
+    # Обычный собственник не получает чужие показания по админскому callback.
+    run_update(callback(1002, f"adm:readings:{owner1}", "cb-not-admin"), settings, fake_max)
+    assert "Последние сданные показания · Иванов" not in fake_max.messages[-1]["text"]
+
+
 def test_requisites_button_sends_text_and_permanent_qr(settings, fake_max):
     data = prepare_db(settings, owners=("Иванов",))
     run_update(bot_started(1001), settings, fake_max)

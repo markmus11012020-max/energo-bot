@@ -22,6 +22,7 @@ from ..constants import (
     STATUS_CONFIRMED,
     STATUS_DATA_RECEIVED,
     STATUS_EXEMPT,
+    STATUS_LABELS,
     STATUS_PENDING,
     STATUS_REJECTED,
     STATUS_UNDERPAID,
@@ -195,6 +196,7 @@ def _menu_buttons(owner: Owner, settings: Settings) -> list[list[dict]]:
         ]
     )
     if owner.is_admin:
+        rows.append([cb_button("Последние показания", "adm:readings_list")])
         rows.append([link_button("Открыть панель", _admin_panel_url(settings))])
     return rows
 
@@ -307,7 +309,15 @@ def _send_my_payments(
         _send_menu(db, owner, max_client, settings, "Записей о платежах пока нет.")
         return
     chunk = all_payments[offset : offset + PAGE_SIZE_MY_PAYMENTS]
-    lines = ["Ваши платежи:", ""]
+    try:
+        latest_info = billing.latest_submitted_info(db, owner)
+        latest_line = f"Справочно последние сданные показания: {latest_info['brief']}"
+    except Exception:  # noqa: BLE001
+        latest_line = ""
+    lines = ["Ваши платежи:"]
+    if latest_line:
+        lines.append(latest_line)
+    lines.append("")
     for payment in chunk:
         submitted_local = None
         submission = payments_service.latest_submission(payment)
@@ -376,12 +386,104 @@ def _send_admin_payments(
         rows.append(period_buttons[idx : idx + 2])
     rows.append(
         [
+            cb_button("Последние показания", "adm:readings_list"),
             link_button("Открыть панель", _admin_panel_url(settings)),
-            link_button("Очередь проверки", _admin_panel_url(settings, "/admin/review")),
         ]
     )
-    rows.append([cb_button("В меню", "menu:main")])
+    rows.append(
+        [
+            link_button("Очередь проверки", _admin_panel_url(settings, "/admin/review")),
+            cb_button("В меню", "menu:main"),
+        ]
+    )
     _send_raw(max_client, owner.max_user_id, text, rows)
+
+
+def _admin_reading_buttons_label(name: str, limit: int = 22) -> str:
+    name = (name or "").strip()
+    if len(name) <= limit:
+        return f"Показания: {name}"
+    return f"Показания: {name[: limit - 1]}…"
+
+
+def _send_admin_readings_list(
+    db: Session, owner: Owner, max_client: MaxClient, settings: Settings
+) -> None:
+    if not owner.is_admin:
+        _send_menu(db, owner, max_client, settings)
+        return
+    payers = list(
+        db.scalars(select(Owner).where(Owner.is_payer.is_(True)).order_by(Owner.full_name)).all()
+    )
+    lines = ["Последние сданные показания (справочно):", ""]
+    buttons: list[dict] = []
+    for payer in payers:
+        info = billing.latest_submitted_info(db, payer)
+        lines.append(f"• {payer.full_name}: {info['brief']}")
+        buttons.append(cb_button(_admin_reading_buttons_label(payer.full_name), f"adm:readings:{payer.id}"))
+    rows = [buttons[i : i + 2] for i in range(0, len(buttons), 2)]
+    rows.append([cb_button("В меню", "menu:main")])
+    text = "\n".join(lines)
+    if len(text) > 3800:
+        text = text[:3770].rstrip() + "\n… Сокращено; откройте панель."
+    _send_raw(max_client, owner.max_user_id, text, rows)
+
+
+def _send_admin_owner_readings(
+    db: Session, owner: Owner, target_owner_id: int, max_client: MaxClient, settings: Settings
+) -> None:
+    if not owner.is_admin:
+        _send_menu(db, owner, max_client, settings)
+        return
+    target = db.get(Owner, target_owner_id)
+    if target is None:
+        _send_raw(max_client, owner.max_user_id, "Собственник не найден.", [[cb_button("В меню", "menu:main")]])
+        return
+    info = billing.latest_submitted_info(db, target)
+    lines = [f"Последние сданные показания · {target.full_name}", ""]
+    if info["source"] == "submission":
+        lines.append(f"Период: {period_label(info['period'])}")
+        when = info["submitted_at"].strftime("%d.%m.%Y %H:%M") if info["submitted_at"] else "—"
+        lines.append(f"Сдано: {when} · {info['status_label']}")
+        lines.append("")
+        for it in info["items"]:
+            prev = it["previous"] if it["previous"] is not None else "—"
+            cur = it["current"] if it["current"] is not None else "—"
+            kwh_item = it["consumption"] if it["consumption"] is not None else "—"
+            lines.append(f"• {it['meter_name']}: {prev} → {cur} · расход {kwh_item} кВт·ч")
+            if it["check_note"]:
+                lines.append(f"  {it['check_note']}")
+        if len(info["items"]) > 1:
+            lines.append(
+                f"Итого показание: {info['reading_sum'] if info['reading_sum'] is not None else '—'} · "
+                f"расход {info['kwh'] if info['kwh'] is not None else '—'} кВт·ч"
+            )
+        lines.append("")
+        lines.append(f"Сумма чека: {calc.format_money_ru(info['submission'].amount_declared)}")
+        pay = info.get("payment")
+        if pay is not None:
+            lines.append(
+                f"Оплата: {STATUS_LABELS.get(pay.status, pay.status)} · начислено {calc.format_money_ru(pay.charge)} · "
+                f"оплачено {calc.format_money_ru(pay.paid_total)} · баланс {calc.format_money_ru(pay.balance_out)}"
+            )
+    elif info["source"] == "base":
+        lines.append("Сдач в боте ещё не было. Базовые показания из Excel:")
+        lines.append("")
+        for it in info["items"]:
+            cur = it["current"] if it["current"] is not None else "—"
+            lines.append(f"• {it['meter_name']}: {cur}")
+        if info["brief"]:
+            lines.append("")
+            lines.append(info["brief"])
+    else:
+        lines.append("Показания ещё не заданы.")
+    rows: list[list[dict]] = []
+    pay = info.get("payment")
+    if pay is not None:
+        rows.append([link_button("Открыть в панели", _admin_panel_url(settings, f"/admin/payments/{pay.id}"))])
+    rows.append([link_button("Все показания", _admin_panel_url(settings, f"/admin/owners/{target.id}/readings"))])
+    rows.append([cb_button("К списку", "adm:readings_list"), cb_button("В меню", "menu:main")])
+    _send_raw(max_client, owner.max_user_id, "\n".join(lines), rows)
 
 
 # ---------------------------------------------------------------------------
@@ -1289,6 +1391,21 @@ def _handle_callback(
         _send_my_payments(db, owner, max_client, settings, 0)
     elif payload == "menu:requisites":
         _send_requisites(db, owner, max_client, settings)
+    elif payload == "adm:readings_list":
+        if owner.is_admin:
+            _send_admin_readings_list(db, owner, max_client, settings)
+        else:
+            _send_menu(db, owner, max_client, settings)
+    elif payload.startswith("adm:readings:"):
+        if not owner.is_admin:
+            _send_menu(db, owner, max_client, settings)
+            return
+        try:
+            target_owner_id = int(payload.rsplit(":", 1)[1])
+        except ValueError:
+            _send_admin_readings_list(db, owner, max_client, settings)
+            return
+        _send_admin_owner_readings(db, owner, target_owner_id, max_client, settings)
     elif payload == "menu:admin_payments":
         if owner.is_admin:
             _send_admin_payments(db, owner, max_client, settings)

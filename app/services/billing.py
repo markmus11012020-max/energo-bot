@@ -23,6 +23,7 @@ from ..constants import (
     SUB_DRAFT,
     SUB_KIND_ADDITIONAL,
     SUB_KIND_SUBMISSION,
+    SUB_LABELS,
     SUB_RECEIVED,
     SUB_REJECTED,
     SUB_UNDERPAID,
@@ -31,7 +32,7 @@ from ..constants import (
 from ..models import Meter, MeterReading, Owner, Payment, Period, Submission
 from . import calc
 from .periods import period_mop, period_tariff
-from .settings_service import get_float_setting
+from .settings_service import get_float_setting, to_local_naive
 
 ZERO = Decimal("0.00")
 
@@ -555,6 +556,132 @@ def ensure_meter_for_owner(db: Session, owner: Owner) -> Meter:
     db.add(meter)
     db.flush()
     return meter
+
+
+def latest_submitted_info(db: Session, owner: Owner) -> dict:
+    """Справочно: последние сданные показания собственника (или база из Excel, если сдач ещё не было)."""
+    sub = db.scalar(
+        select(Submission)
+        .join(Submission.payment)
+        .join(Payment.period)
+        .where(
+            Payment.owner_id == owner.id,
+            Submission.kind == SUB_KIND_SUBMISSION,
+            Submission.submitted_at.is_not(None),
+            Submission.status.notin_([SUB_DRAFT, SUB_CANCELLED, SUB_ARCHIVED, SUB_REJECTED]),
+        )
+        .options(
+            joinedload(Submission.payment).joinedload(Payment.period),
+            selectinload(Submission.readings).selectinload(MeterReading.meter),
+            selectinload(Submission.files),
+        )
+        .order_by(Period.code.desc(), Submission.submitted_at.desc(), Submission.attempt_no.desc())
+        .limit(1)
+    )
+    if sub is not None and sub.readings:
+        readings = sorted(
+            sub.readings,
+            key=lambda r: (r.meter.sort_order if r.meter is not None else 0, r.id or 0),
+        )
+        items = [
+            {
+                "meter": r.meter,
+                "meter_name": r.meter.name if r.meter is not None else "счётчик",
+                "previous": r.previous_reading,
+                "current": r.current_reading,
+                "consumption": r.consumption,
+                "check_result": r.check_result,
+                "check_note": r.check_note,
+            }
+            for r in readings
+        ]
+        current_values = [r.current_reading for r in readings]
+        reading_sum = (
+            calc.q2(sum((v or Decimal("0") for v in current_values), Decimal("0")))
+            if current_values and all(v is not None for v in current_values)
+            else None
+        )
+        cons_values = [r.consumption for r in readings]
+        kwh = (
+            calc.q2(sum((v or Decimal("0") for v in cons_values), Decimal("0")))
+            if cons_values and all(v is not None for v in cons_values)
+            else None
+        )
+        submitted_local = to_local_naive(db, sub.submitted_at)
+        values_text = "; ".join(f"{it['meter_name']}: {it['current'] if it['current'] is not None else '—'}" for it in items)
+        if len(items) == 1:
+            brief = (
+                f"{items[0]['current'] if items[0]['current'] is not None else '—'}"
+                f" (расход {kwh if kwh is not None else '—'} кВт·ч"
+                + (f", {submitted_local.strftime('%d.%m.%Y')}" if submitted_local else "")
+                + f", {SUB_LABELS.get(sub.status, sub.status)})"
+            )
+        else:
+            brief = (
+                f"{values_text} (итого {reading_sum if reading_sum is not None else '—'}"
+                + (f", расход {kwh} кВт·ч" if kwh is not None else "")
+                + (f", {submitted_local.strftime('%d.%m.%Y')}" if submitted_local else "")
+                + ")"
+            )
+        return {
+            "source": "submission",
+            "has_data": True,
+            "items": items,
+            "reading_sum": reading_sum,
+            "kwh": kwh,
+            "submitted_at": submitted_local,
+            "submitted_at_utc": sub.submitted_at,
+            "period": sub.payment.period if sub.payment is not None else None,
+            "payment": sub.payment,
+            "submission": sub,
+            "status": sub.status,
+            "status_label": SUB_LABELS.get(sub.status, sub.status),
+            "brief": brief,
+        }
+
+    meters = _active_meters(db, owner.id)
+    items = [
+        {
+            "meter": m,
+            "meter_name": m.name,
+            "previous": None,
+            "current": m.base_reading,
+            "consumption": m.base_consumption,
+            "check_result": "",
+            "check_note": m.base_note,
+        }
+        for m in meters
+    ]
+    current_values = [m.base_reading for m in meters]
+    has_base = bool(meters) and all(v is not None for v in current_values)
+    reading_sum = calc.q2(sum((v or Decimal("0") for v in current_values), Decimal("0"))) if has_base else None
+    base_kwh_values = [m.base_consumption for m in meters if m.base_consumption is not None]
+    kwh = calc.q2(sum(base_kwh_values, Decimal("0"))) if base_kwh_values else None
+    values_text = "; ".join(f"{it['meter_name']}: {it['current'] if it['current'] is not None else '—'}" for it in items)
+    if not meters:
+        brief = "нет данных"
+    elif has_base:
+        brief = (
+            f"база Excel: {values_text}"
+            + (f" (итого {reading_sum}, обычный расход {kwh} кВт·ч)" if len(items) > 1 and kwh is not None else "")
+        )
+    else:
+        brief = f"база Excel не задана ({values_text})"
+    return {
+        "source": "base",
+        "has_data": has_base,
+        "items": items,
+        "reading_sum": reading_sum,
+        "kwh": kwh,
+        "submitted_at": None,
+        "submitted_at_utc": None,
+        "period": None,
+        "payment": None,
+        "submission": None,
+        "status": "",
+        "status_label": "База Excel",
+        "brief": brief,
+    }
 
 
 def format_breakdown(db: Session, payment: Payment, submission: Submission | None = None) -> str:

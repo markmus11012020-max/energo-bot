@@ -65,6 +65,23 @@
   </section>
 
   <div class="stack">
+    <section class="card">
+      <div class="card-head">
+        <h2>Последние сданные показания</h2>
+        <span class="badge badge-{{ 'ok' if latest.source == 'submission' else 'muted' }}">{{ latest.status_label }}</span>
+      </div>
+      <p class="small" style="margin: 0 0 8px;"><strong>{{ latest.brief }}</strong></p>
+      {% if latest.source == 'submission' and latest.period %}
+      <div class="cell-sub" style="margin-bottom: 8px;">{{ period_label(latest.period) }}{% if latest.submitted_at %} · {{ latest.submitted_at.strftime('%d.%m.%Y %H:%M') }}{% endif %}{% if latest.submission and latest.submission.amount_declared is not none %} · сумма чека {{ latest.submission.amount_declared|money }}{% endif %}</div>
+      {% elif latest.source == 'base' %}
+      <div class="cell-sub" style="margin-bottom: 8px;">Сдач в боте ещё не было — показано базовое показание из Excel.</div>
+      {% endif %}
+      <div class="btn-row">
+        <a class="btn btn-sm btn-primary" href="/admin/owners/{{ owner.id }}/readings">Все сданные показания</a>
+        {% if latest.payment %}<a class="btn btn-sm" href="/admin/payments/{{ latest.payment.id }}">Открыть платёж</a>{% endif %}
+      </div>
+    </section>
+
     <section class="card" id="meters">
       <div class="card-head"><h2>Счётчики и базовые показания</h2><span class="muted small">Для проверки показаний 2027 года</span></div>
       {% if meters %}

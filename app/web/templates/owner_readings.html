@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}Показания · {{ owner.full_name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <a class="back-link" href="/admin/owners">← К списку собственников</a>
+    <h1>Последние сданные показания</h1>
+    <p class="subtitle">{{ owner.full_name }}{% if owner.unit %} · {{ owner.unit }}{% endif %} · справочная информация для сверки</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn btn-sm" href="/admin/owners/{{ owner.id }}">Карточка собственника</a>
+    {% if latest.payment %}<a class="btn btn-sm btn-primary" href="/admin/payments/{{ latest.payment.id }}">Открыть последний платёж</a>{% endif %}
+  </div>
+</div>
+
+<section class="card" style="margin-bottom: 16px;">
+  <div class="card-head">
+    <h2>Последние сданные</h2>
+    <span class="badge badge-{{ 'ok' if latest.source == 'submission' else 'muted' }}">{{ latest.status_label }}</span>
+  </div>
+  <p style="font-size: 19px; font-weight: 650; margin: 0 0 8px;">{{ latest.brief }}</p>
+  {% if latest.source == 'submission' %}
+  <p class="small muted" style="margin: 0;">
+    {{ period_label(latest.period) if latest.period else '' }}
+    {% if latest.submitted_at %} · сдано {{ latest.submitted_at.strftime('%d.%m.%Y %H:%M') }}{% endif %}
+    {% if latest.submission and latest.submission.amount_declared is not none %} · сумма чека {{ latest.submission.amount_declared|money }}{% endif %}
+    {% if latest.reading_sum is not none %} · итоговое показание {{ latest.reading_sum }}{% endif %}
+    {% if latest.kwh is not none %} · расход {{ latest.kwh }} кВт·ч{% endif %}
+  </p>
+  {% elif latest.source == 'base' %}
+  <p class="small muted" style="margin: 0;">Сдач в боте ещё не было — показано базовое показание из Excel. После первой сдачи здесь появятся последние сданные показания.</p>
+  {% else %}
+  <p class="small muted" style="margin: 0;">Показания ещё не заданы.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <h2>Все сданные показания</h2>
+    <span class="muted small">Записей: {{ rows|length }}</span>
+  </div>
+  {% if rows %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Период</th>
+          <th>Версия / статус</th>
+          <th>Показания по счётчикам</th>
+          <th>Расход</th>
+          <th class="num">Сумма чека</th>
+          <th>Файлы</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        {% set sub = row.submission %}
+        <tr class="{{ 'row-warn' if sub.status == 'rejected' else '' }}">
+          <td>
+            <div class="cell-main">{{ row.period.title if row.period else '—' }}</div>
+            <div class="cell-sub">{{ row.submitted_local.strftime('%d.%m.%Y %H:%M') if row.submitted_local else '—' }}</div>
+          </td>
+          <td>
+            <div>№{{ sub.attempt_no }} <span class="badge badge-{{ sub_badge(sub.status) }}">{{ sub_label(sub.status) }}</span></div>
+            {% if sub.is_correction %}<div class="cell-sub">исправление</div>{% endif %}
+            {% if sub.auto_reason %}<div class="cell-sub">{{ sub.auto_reason }}</div>{% endif %}
+            {% if sub.review_comment %}<div class="cell-sub">Проверка: {{ sub.review_comment }}</div>{% endif %}
+          </td>
+          <td class="small">
+            {% for r in row.readings %}
+            <div>
+              <strong>{{ r.meter.name if r.meter else r.meter_id }}</strong>:
+              {{ r.previous_reading if r.previous_reading is not none else '—' }} → {{ r.current_reading if r.current_reading is not none else '—' }}
+              {% if r.check_note %}<span class="muted">({{ r.check_note }})</span>{% endif %}
+            </div>
+            {% else %}
+            <span class="muted">нет строк показаний</span>
+            {% endfor %}
+          </td>
+          <td class="small">
+            {% for r in row.readings %}
+            <div>{{ r.meter.name if r.meter else r.meter_id }}: {{ r.consumption if r.consumption is not none else '—' }} кВт·ч</div>
+            {% endfor %}
+          </td>
+          <td class="num">{{ sub.amount_declared|money if sub.amount_declared is not none else '—' }}</td>
+          <td class="small">
+            {% if sub.receipt %}<div><a href="/admin/files/{{ sub.receipt.id }}" target="_blank" rel="noopener">Чек: {{ sub.receipt.original_name }}</a></div>{% endif %}
+            {% if sub.meter %}<div><a href="/admin/files/{{ sub.meter.id }}" target="_blank" rel="noopener">Фото: {{ sub.meter.original_name }}</a></div>{% endif %}
+            {% if not sub.receipt and not sub.meter %}<span class="muted">—</span>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">Собственник ещё не сдавал показания через бота. Показано базовое показание из Excel в карточке выше.</div>
+  {% endif %}
+</section>
+{% endblock %}

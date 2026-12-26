@@ -542,48 +542,56 @@ def slide_07() -> Image.Image:
     ty = ly + 154
     table_w = 1054
     cols = [
-        ("Собственник", 0, 196),
-        ("Статус", 196, 140),
-        ("Показание / расход", 336, 206),
-        ("Начислено", 542, 132),
-        ("Оплачено", 674, 122),
-        ("Баланс", 796, 116),
-        ("Сдано", 912, 142),
+        ("Собственник", 0, 172),
+        ("Статус", 172, 122),
+        ("Показание / расход", 294, 162),
+        ("Начислено", 456, 108),
+        ("Оплачено", 564, 106),
+        ("Баланс", 670, 108),
+        ("Сдано", 778, 116),
+        ("Действия", 894, 160),
     ]
     d.rounded_rectangle((tx - 2, ty, tx + table_w, ty + 44), radius=10, fill=(241, 245, 249, 255))
     for label, dx, cw in cols:
         d.text((tx + dx + 12, ty + 22), label, font=font(14, "bold"), fill=(71, 85, 105, 255), anchor="lm")
     # Строка Гульназ
     ry = ty + 54
-    row_h = 80
+    row_h = 82
     d.rounded_rectangle((tx, ry, tx + table_w, ry + row_h), radius=12, fill=(236, 253, 245, 255), outline=(52, 211, 153, 190), width=2)
     d.text((tx + 12, ry + 24), "Гульназ", font=font(20, "bold"), fill=(15, 23, 42, 255))
-    d.text((tx + 12, ry + 52), "41.7 · плательщик", font=font(14), fill=(100, 116, 139, 255))
+    d.text((tx + 12, ry + 53), "41.7 · плательщик", font=font(13), fill=(100, 116, 139, 255))
     # статус
-    sx = tx + 196 + 10
-    pill_w = 124
-    d.rounded_rectangle((sx, ry + 24, sx + pill_w, ry + 56), radius=16, fill=(22, 163, 74, 255))
-    d.text((sx + pill_w // 2, ry + 40), "Подтверждено", font=font(14, "bold"), fill=WHITE, anchor="mm")
-    d.text((tx + 336 + 12, ry + 24), "6245", font=font(20, "bold"), fill=(15, 23, 42, 255))
-    d.text((tx + 336 + 80, ry + 27), "· 17 кВт·ч", font=font(17), fill=(51, 65, 85, 255))
-    d.text((tx + 336 + 12, ry + 52), "было 6228", font=font(14), fill=(100, 116, 139, 255))
-    for text_value, dx in (("671,15 ₽", 542), ("671,15 ₽", 674), ("0 ₽", 796)):
-        d.text((tx + dx + 12, ry + 40), text_value, font=font(19, "bold"), fill=(15, 23, 42, 255), anchor="lm")
-    d.text((tx + 912 + 12, ry + 30), "26.12.2026", font=font(15), fill=(51, 65, 85, 255))
-    d.text((tx + 912 + 12, ry + 52), "только что", font=font(14), fill=(100, 116, 139, 255))
+    sx = tx + 172 + 7
+    pill_w = 108
+    d.rounded_rectangle((sx, ry + 25, sx + pill_w, ry + 57), radius=16, fill=(22, 163, 74, 255))
+    d.text((sx + pill_w // 2, ry + 41), "Подтверждено", font=font(13, "bold"), fill=WHITE, anchor="mm")
+    d.text((tx + 294 + 10, ry + 24), "6245", font=font(20, "bold"), fill=(15, 23, 42, 255))
+    d.text((tx + 294 + 66, ry + 27), "· 17 кВт·ч", font=font(15), fill=(51, 65, 85, 255))
+    d.text((tx + 294 + 10, ry + 53), "было 6228", font=font(13), fill=(100, 116, 139, 255))
+    for text_value, dx in (("671,15 ₽", 456), ("671,15 ₽", 564), ("0 ₽", 670)):
+        d.text((tx + dx + 12, ry + 41), text_value, font=font(18, "bold"), fill=(15, 23, 42, 255), anchor="lm")
+    d.text((tx + 778 + 12, ry + 30), "26.12.2026", font=font(15), fill=(51, 65, 85, 255))
+    d.text((tx + 778 + 12, ry + 53), "только что", font=font(13), fill=(100, 116, 139, 255))
+    # Кнопка «Показания» для каждого пользователя
+    bx = tx + 894 + 10
+    d.rounded_rectangle((bx, ry + 22, bx + 132, ry + 60), radius=12, fill=(255, 255, 255, 255), outline=(13, 110, 104, 200), width=2)
+    d.text((bx + 66, ry + 41), "Показания", font=font(15, "bold"), fill=(13, 110, 104, 255), anchor="mm")
 
     # Вторая строка (для контекста)
     ry2 = ry + row_h + 10
     d.rounded_rectangle((tx, ry2, tx + table_w, ry2 + 64), radius=12, fill=(255, 255, 255, 255), outline=(226, 232, 240, 255), width=1)
     d.text((tx + 12, ry2 + 32), "Иван", font=font(18), fill=(51, 65, 85, 255), anchor="lm")
-    d.text((tx + 196 + 12, ry2 + 32), "Не сдал", font=font(16), fill=(185, 28, 28, 255), anchor="lm")
-    d.text((tx + 336 + 12, ry2 + 32), "—", font=font(17), fill=(100, 116, 139, 255), anchor="lm")
-    d.text((tx + 542 + 12, ry2 + 32), "400,00 ₽", font=font(18), fill=(51, 65, 85, 255), anchor="lm")
-    d.text((tx + 674 + 12, ry2 + 32), "—", font=font(17), fill=(100, 116, 139, 255), anchor="lm")
-    d.text((tx + 796 + 12, ry2 + 32), "долг 400 ₽", font=font(17), fill=(185, 28, 28, 255), anchor="lm")
-    d.text((tx + 912 + 12, ry2 + 32), "—", font=font(17), fill=(100, 116, 139, 255), anchor="lm")
+    d.text((tx + 172 + 12, ry2 + 32), "Не сдал", font=font(16), fill=(185, 28, 28, 255), anchor="lm")
+    d.text((tx + 294 + 10, ry2 + 32), "—", font=font(17), fill=(100, 116, 139, 255), anchor="lm")
+    d.text((tx + 456 + 10, ry2 + 32), "400,00 ₽", font=font(17), fill=(51, 65, 85, 255), anchor="lm")
+    d.text((tx + 564 + 12, ry2 + 32), "—", font=font(17), fill=(100, 116, 139, 255), anchor="lm")
+    d.text((tx + 670 + 10, ry2 + 32), "долг 400 ₽", font=font(16), fill=(185, 28, 28, 255), anchor="lm")
+    d.text((tx + 778 + 12, ry2 + 32), "—", font=font(17), fill=(100, 116, 139, 255), anchor="lm")
+    d.rounded_rectangle((tx + 894 + 10, ry2 + 15, tx + 894 + 142, ry2 + 51), radius=12, fill=WHITE, outline=(203, 213, 225, 255), width=2)
+    d.text((tx + 894 + 76, ry2 + 33), "Показания", font=font(15, "bold"), fill=(51, 65, 85, 255), anchor="mm")
 
-    d.text((tx + 2, ry2 + 92), "Строка «Гульназ» обновилась сразу после ответа бота: статус, показание, начисление, оплата и баланс.", font=font(17), fill=(100, 116, 139, 255))
+    d.text((tx + 2, ry2 + 90), "Строка «Гульназ» обновилась сразу после ответа бота: статус, показание, начисление, оплата и баланс.", font=font(17), fill=(100, 116, 139, 255))
+    d.text((tx + 2, ry2 + 120), "Кнопка «Показания» у каждого пользователя открывает все сданные показания (справочно).", font=font(17, "semibold"), fill=(13, 110, 104, 255))
 
     # Правая карточка — детали платежа
     cx = x + 1118

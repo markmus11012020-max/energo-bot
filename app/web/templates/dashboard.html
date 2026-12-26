@@ -195,6 +195,7 @@
             {% if row.reading is not none %}<div><strong>{{ row.reading }}</strong>{% if row.kwh is not none %} · {{ row.kwh }} кВт·ч{% endif %}</div>
             {% elif row.kwh is not none %}<div>{{ row.kwh }} кВт·ч</div>
             {% else %}<span class="muted">—</span>{% endif %}
+            <div class="cell-sub" style="margin-top: 4px;">Справочно последние сданные: {{ row.latest.brief }}</div>
           </td>
           <td class="num">
             {{ payment.charge|money if payment.charge is not none and payment.status != 'exempt' else '—' }}
@@ -210,7 +211,12 @@
             {% else %}—{% endif %}
           </td>
           <td class="nowrap small">{{ row.submitted_local.strftime('%d.%m.%Y') if row.submitted_local else '—' }}</td>
-          <td class="nowrap"><a class="btn btn-sm" href="/admin/payments/{{ payment.id }}">Открыть</a></td>
+          <td class="nowrap">
+            <div class="btn-row">
+              <a class="btn btn-sm btn-primary" href="/admin/payments/{{ payment.id }}">Открыть</a>
+              <a class="btn btn-sm" href="/admin/owners/{{ payment.owner_id }}/readings">Показания</a>
+            </div>
+          </td>
         </tr>
         {% endfor %}
       </tbody>

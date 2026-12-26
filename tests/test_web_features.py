@@ -192,6 +192,18 @@ def test_new_admin_pages_qr_tariff_readings_and_review(settings):
         finally:
             db.close()
 
+        r = client.get(f"/admin/owners/{owner1}/readings")
+        assert r.status_code == 200
+        assert "Последние сданные показания" in r.text and "Все сданные показания" in r.text
+        assert "1000.00 → 1100.00" in r.text and "Расход" in r.text
+        assert f"/admin/payments/{p1_id}" in r.text
+        r = client.get("/admin/owners")
+        assert r.status_code == 200
+        assert f"/admin/owners/{owner1}/readings" in r.text and "Последние сданные показания" in r.text
+        assert "1100.00" in r.text and "база Excel" in r.text
+        r = client.get(f"/admin?period_id={period_id}")
+        assert "Справочно последние сданные:" in r.text
+
         # Тариф и МОП: заметное поле на сводке, пересчёт всех платежей.
         r = client.post(
             f"/admin/periods/{period_id}/tariff",
